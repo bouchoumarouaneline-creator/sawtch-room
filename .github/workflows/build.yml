@@ -1,2 +1,48 @@
-run: cmake -S SawtchRoom -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
-run: cmake -S SawtchRoom -B build
+name: Build SAWTCH ROOM
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (macOS, universal arm64 + Intel)
+        if: runner.os == 'macOS'
+        run: cmake -S SawtchRoom -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -S SawtchRoom -B build
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir out
+          cp -R "$(find build -name 'SAWTCH ROOM.vst3' -type d | head -1)" out/
+          cp -R "$(find build -name 'SAWTCH ROOM.component' -type d | head -1)" out/
+          cd out && zip -r -y ../SAWTCH-ROOM-mac.zip .
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory out | Out-Null
+          $vst = (Get-ChildItem -Path build -Recurse -Directory -Filter "SAWTCH ROOM.vst3" | Select-Object -First 1).FullName
+          Copy-Item -Recurse $vst out/
+          Compress-Archive -Path out/* -DestinationPath SAWTCH-ROOM-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SAWTCH-ROOM-${{ runner.os }}
+          path: SAWTCH-ROOM-*.zip
