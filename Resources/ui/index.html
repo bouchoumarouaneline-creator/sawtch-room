@@ -89,6 +89,18 @@ body.plugin .dev{display:none}
 @media (max-width:980px){body[data-role=master] .grid{grid-template-columns:1fr 1fr;grid-template-areas:"stage stage" "obj room" "bed bed" "hp out"}body[data-role=panner] .grid{grid-template-columns:1fr 1fr;grid-template-areas:"stage stage" "obj room" "out out"}.bar{grid-template-columns:1fr}.z,.z.r{justify-content:center}.stage{min-height:360px}}
 @media (max-width:560px){body .grid{grid-template-columns:1fr!important;grid-template-areas:none!important}body .grid>.card{grid-area:auto!important}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* ---- two distinct looks: PANNER = green instrument, 8D ROOM = blue console ---- */
+body[data-role=panner]{--acc:#2fe04a;--on:#2fe04a}
+body[data-role=panner] .card{border-radius:18px;background:radial-gradient(120% 90% at 50% 0%,#0d1410,#050706);border-color:#22402a}
+body[data-role=panner] .bar{border-radius:18px;border-color:#22402a}
+body[data-role=panner] .kns{gap:14px}
+body[data-role=master]{--acc:#38bdf8;--on:#38bdf8;--line:#2a3646;--panel:#04070c;--bg:#01030a;--btn:#0f1620}
+body[data-role=master] .card{border-radius:3px;background:linear-gradient(#0b121b,#05080e);border-color:#26364a}
+body[data-role=master] .bar{border-radius:3px;border-bottom:2px solid var(--acc);border-color:#26364a}
+body[data-role=master] h2{letter-spacing:.14em;text-transform:uppercase;color:#7ea6c4}
+body[data-role=master] .brand,body[data-role=master] #bt{color:var(--acc)}
+body[data-role=master] .seg button.on,body[data-role=master] button.tg.on{background:#38bdf8;border-color:#38bdf8;color:#001018}
+body[data-role=master] .kns svg{filter:hue-rotate(100deg)}
 </style>
 </head>
 <body data-role="master">
