@@ -33,6 +33,7 @@ jobs:
             cp -R "$(find build -name "$n.vst3" -type d | head -1)" out/
             cp -R "$(find build -name "$n.component" -type d | head -1)" out/
           done
+          for b in out/*; do codesign --force --deep -s - "$b"; done
           cd out && zip -r -y ../SAWTCH-mac.zip .
 
       - name: Package (Windows)
