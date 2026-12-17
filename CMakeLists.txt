@@ -1,0 +1,91 @@
+cmake_minimum_required(VERSION 3.22)
+
+# Optionnel : binaire universel Mac (Apple Silicon + Intel). A decommenter pour distribuer.
+# set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
+
+project(Sawtch VERSION 0.3.0)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+include(FetchContent)
+FetchContent_Declare(JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG 8.0.4            # si ce tag n'existe pas chez toi, essaie 8.0.6
+    GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(JUCE)
+
+# En local on copie les plugins dans ~/Library ; sur GitHub (variable CI) on ne copie pas
+if(DEFINED ENV{CI})
+    set(SAWTCH_COPY FALSE)
+else()
+    set(SAWTCH_COPY TRUE)
+endif()
+
+# ---- donnees embarquees : HRTF (Panner) et interface HTML (les deux plugins)
+juce_add_binary_data(SawtchHrtfData HEADER_NAME HrtfData.h NAMESPACE HrtfData SOURCES Resources/hrtf_sadie_d2_48k.bin)
+
+set(SAWTCH_JUCE_JS "${juce_SOURCE_DIR}/modules/juce_gui_extra/native/javascript/index.js")
+if(APPLE AND EXISTS "${SAWTCH_JUCE_JS}")
+    juce_add_binary_data(SawtchUiData HEADER_NAME UIData.h NAMESPACE UIData SOURCES Resources/ui/index.html "${SAWTCH_JUCE_JS}")
+    set(SAWTCH_UI TRUE)
+    set(SAWTCH_WEB NEEDS_WEB_BROWSER TRUE)
+else()
+    message(STATUS "Interface HTML (WebView) desactivee : editeur generique JUCE utilise")
+    set(SAWTCH_UI FALSE)
+    set(SAWTCH_WEB "")
+endif()
+
+# ---- fabrique un plugin (VST3 + AU)
+function(sawtch_add_plugin target product code source)
+    juce_add_plugin(${target}
+        COMPANY_NAME "SAWTCH"
+        PRODUCT_NAME "${product}"
+        PLUGIN_MANUFACTURER_CODE Sawt
+        PLUGIN_CODE ${code}
+        FORMATS VST3 AU
+        IS_SYNTH FALSE
+        NEEDS_MIDI_INPUT FALSE
+        NEEDS_MIDI_OUTPUT FALSE
+        VST3_CATEGORIES Fx Spatial
+        AU_MAIN_TYPE kAudioUnitType_Effect
+        COPY_PLUGIN_AFTER_BUILD ${SAWTCH_COPY}
+        ${SAWTCH_WEB})
+
+    target_sources(${target} PRIVATE
+        Source/${source}
+        Source/WebEditor.cpp
+        Source/WebEditor.h
+        Source/PluginCommon.h
+        Source/PannerCore.h
+        Source/RoomCore.h
+        Source/SpatialEngine.h
+        Source/HeadphoneEQ.h
+        Source/SharedRegistry.h)
+
+    target_compile_definitions(${target} PUBLIC
+        JUCE_USE_CURL=0
+        JUCE_VST3_CAN_REPLACE_VST2=0)
+
+    if(NOT SAWTCH_UI)
+        target_compile_definitions(${target} PUBLIC SAWTCH_NO_WEBUI=1)
+    else()
+        target_link_libraries(${target} PRIVATE SawtchUiData)
+    endif()
+
+    target_link_libraries(${target}
+        PRIVATE
+            juce::juce_audio_utils
+            juce::juce_gui_extra
+        PUBLIC
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_lto_flags
+            juce::juce_recommended_warning_flags)
+endfunction()
+
+# 1) SAWTCH PANNER : 1 par piste
+sawtch_add_plugin(SawtchPanner "SAWTCH PANNER" Spnr PannerProcessor.cpp)
+target_link_libraries(SawtchPanner PRIVATE SawtchHrtfData)
+
+# 2) SAWTCH 8D ROOM : sur le bus master
+sawtch_add_plugin(SawtchRoom8D "SAWTCH 8D ROOM" Smst MasterProcessor.cpp)

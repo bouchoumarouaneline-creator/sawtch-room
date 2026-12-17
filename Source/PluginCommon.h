@@ -1,0 +1,61 @@
+// SAWTCH - elements communs aux deux plugins (SAWTCH PANNER et SAWTCH 8D ROOM)
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <cmath>
+
+namespace sawtchui
+{
+// Les ids et les plages DOIVENT correspondre a Resources/ui/index.html (const PRM)
+struct ParamDef
+{
+    const char* id;
+    const char* name;
+    float mn, mx, def;
+    const char* unit;
+};
+
+inline constexpr ParamDef kObjectParams[4] = {
+    { "azimuth", "Azimuth", -180.0f, 180.0f, 30.0f, "deg" },
+    { "elevation", "Elevation", -30.0f, 90.0f, 10.0f, "deg" },
+    { "distance", "Distance", 0.5f, 12.0f, 2.5f, "m" },
+    { "roomMix", "Room Mix", 0.0f, 100.0f, 35.0f, "%" },
+};
+
+inline constexpr ParamDef kRoomParams[4] = {
+    { "width", "Width", 3.0f, 30.0f, 8.0f, "m" },
+    { "length", "Length", 3.0f, 30.0f, 6.0f, "m" },
+    { "height", "Height", 2.3f, 12.0f, 3.2f, "m" },
+    { "absorption", "Absorption", 0.05f, 0.9f, 0.22f, "" },
+};
+
+inline void addFloatParams (juce::AudioProcessorValueTreeState::ParameterLayout& layout, const ParamDef* defs, int count)
+{
+    for (int i = 0; i < count; ++i)
+    {
+        const auto& d = defs[i];
+        layout.add (std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { d.id, 1 }, d.name, juce::NormalisableRange<float> (d.mn, d.mx, 0.01f), d.def,
+            juce::AudioParameterFloatAttributes().withLabel (d.unit)));
+    }
+}
+
+// RMS lineaire -> position sur un vu-metre 0..1 (-60 dB .. 0 dB)
+inline float toMeter (float rms)
+{
+    if (rms <= 1.0e-6f) return 0.0f;
+    const float db = 20.0f * std::log10 (rms);
+    return juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f);
+}
+
+// Couleurs de secours quand le DAW ne donne pas la couleur de la piste
+inline constexpr juce::uint32 kPalette[12] = {
+    0xffff8c1a, 0xff33b5ff, 0xffff4d6a, 0xffb266ff, 0xffffd24d, 0xff4dffd2,
+    0xffff66d9, 0xff8cff66, 0xff4d8cff, 0xffff9a9a, 0xffc9ff4d, 0xff4dc9ff
+};
+
+inline juce::String colourToHex (juce::uint32 argb)
+{
+    return "#" + juce::Colour (argb).toDisplayString (false).toLowerCase();
+}
+}  // namespace sawtchui

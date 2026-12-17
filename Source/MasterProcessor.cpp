@@ -1,0 +1,248 @@
+#include "MasterProcessor.h"
+
+juce::AudioProcessorValueTreeState::ParameterLayout SawtchMasterProcessor::createLayout()
+{
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+    sawtchui::addFloatParams (layout, sawtchui::kRoomParams, 4);
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "bypass", 1 }, "Bypass", false));
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "correction", 1 }, "Headphone Correction", true));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "outputMode", 1 }, "Output Mode",
+                                                              juce::StringArray { "Binaural", "Stereo" }, 0));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "monitorMode", 1 }, "Monitor Mode",
+                                                              juce::StringArray { "Monitor", "Print" }, 0));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "hpIndex", 1 }, "Headphone Preset", 0, 63, 0));
+    return layout;
+}
+
+SawtchMasterProcessor::SawtchMasterProcessor()
+    : AudioProcessor (BusesProperties()
+                          .withInput ("Input", juce::AudioChannelSet::stereo(), true)
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "STATE", createLayout())
+{
+    pWidth = apvts.getRawParameterValue ("width");
+    pLength = apvts.getRawParameterValue ("length");
+    pHeight = apvts.getRawParameterValue ("height");
+    pAbs = apvts.getRawParameterValue ("absorption");
+    pBypass = apvts.getRawParameterValue ("bypass");
+    pOutMode = apvts.getRawParameterValue ("outputMode");
+    pMonMode = apvts.getRawParameterValue ("monitorMode");
+    pCorrection = apvts.getRawParameterValue ("correction");
+    pHpIndex = apvts.getRawParameterValue ("hpIndex");
+    presetDir = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("SAWTCH").getChildFile ("headphones");
+    presetDir.createDirectory();
+    scanPresets();
+    registry.publishMaster (currentInfo());
+    startTimerHz (10);
+}
+
+SawtchMasterProcessor::~SawtchMasterProcessor()
+{
+    stopTimer();
+}
+
+bool SawtchMasterProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo()
+           && layouts.getMainInputChannelSet() == juce::AudioChannelSet::stereo();
+}
+
+sawtch::MasterInfo SawtchMasterProcessor::currentInfo() const
+{
+    sawtch::MasterInfo m;
+    m.width = pWidth->load();
+    m.length = pLength->load();
+    m.height = pHeight->load();
+    m.absorption = pAbs->load();
+    m.roomMix = 1.0f;
+    m.outputMode = (int) std::lround (pOutMode->load());
+    m.monitorMode = (int) std::lround (pMonMode->load());
+    m.bypass = pBypass->load() > 0.5f;
+    return m;
+}
+
+void SawtchMasterProcessor::prepareToPlay (double sampleRate, int)
+{
+    sampleRateHz = sampleRate;
+    eq.prepare (sampleRate);
+    eqSeq = 0;
+    lastEqKey = {};
+}
+
+void SawtchMasterProcessor::scanPresets()
+{
+    juce::Array<juce::File> files;
+    presetDir.findChildFiles (files, juce::File::findFiles, false, "*.txt");
+    files.sort();
+    std::vector<sawtch::EqPreset> list;
+    juce::StringArray names;
+    for (auto& f : files)
+    {
+        sawtch::EqPreset p;
+        if (sawtch::parseAutoEq (f.loadFileAsString().toStdString(), p))
+        {
+            const auto name = f.getFileNameWithoutExtension().replace (" ParametricEQ", "");
+            p.name = name.toStdString();
+            list.push_back (std::move (p));
+            names.add (name);
+        }
+        if (list.size() >= 63) break;
+    }
+    const juce::ScopedLock sl (presetLock);
+    if (names != presetNames)
+    {
+        presets = std::move (list);
+        presetNames = names;
+        ++presetsVersion;
+    }
+}
+
+void SawtchMasterProcessor::updateEq()
+{
+    const int idx = juce::jlimit (0, 63, (int) std::lround (pHpIndex->load()));
+    const bool active = pCorrection->load() > 0.5f && (int) std::lround (pMonMode->load()) == 0
+                        && pBypass->load() < 0.5f && idx > 0;
+    sawtch::EqPreset preset;
+    bool have = false;
+    int version = 0;
+    {
+        const juce::ScopedLock sl (presetLock);
+        version = presetsVersion;
+        if (active && idx - 1 < (int) presets.size())
+        {
+            preset = presets[(size_t) (idx - 1)];
+            have = true;
+        }
+    }
+    const juce::String key = juce::String (have ? idx : 0) + "|" + juce::String (version) + "|" + juce::String ((int) sampleRateHz);
+    if (key != lastEqKey)
+    {
+        lastEqKey = key;
+        eqChannel.write (have ? sawtch::makeCoeffs (preset, sampleRateHz) : sawtch::flatCoeffs());
+    }
+}
+
+// v0.3 : le son traverse le master sans etre modifie (chaque SAWTCH PANNER rend deja son binaural).
+// Ici on mesure la sortie 2.0 et on publie la salle commune. La correction casque viendra ensuite.
+void SawtchMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    juce::ScopedNoDenormals noDenormals;
+    const int n = buffer.getNumSamples();
+    if (n <= 0 || buffer.getNumChannels() < 2)
+        return;
+
+    if (eqChannel.readIfNew (eqTmp, eqSeq))
+        eq.setCoeffs (eqTmp);
+    eq.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n);
+
+    const float* l = buffer.getReadPointer (0);
+    const float* r = buffer.getReadPointer (1);
+    double sl = 0.0, sr = 0.0;
+    for (int i = 0; i < n; ++i)
+    {
+        sl += (double) l[i] * l[i];
+        sr += (double) r[i] * r[i];
+    }
+    const float decay = std::exp (-(float) n / (float) (sampleRateHz * 0.3));
+    sL = juce::jmax (sawtchui::toMeter ((float) std::sqrt (sl / n)), sL * decay);
+    sR = juce::jmax (sawtchui::toMeter ((float) std::sqrt (sr / n)), sR * decay);
+    meterL.store (sL, std::memory_order_relaxed);
+    meterR.store (sR, std::memory_order_relaxed);
+
+    lastAudioMs.store (sawtch::Registry::nowMs(), std::memory_order_relaxed);
+    registry.publishMaster (currentInfo());
+}
+
+void SawtchMasterProcessor::timerCallback()
+{
+    if (sawtch::Registry::nowMs() - lastAudioMs.load (std::memory_order_relaxed) > 400)
+    {
+        sL = sR = 0.0f;
+        meterL.store (0.0f);
+        meterR.store (0.0f);
+    }
+    registry.publishMaster (currentInfo());  // signe de vie + reglages meme quand le DAW est arrete
+    updateEq();
+    if (++scanTick >= 50) { scanTick = 0; scanPresets(); }   // nouveaux fichiers AutoEq detectes (~5 s)
+}
+
+juce::AudioProcessorEditor* SawtchMasterProcessor::createEditor()
+{
+#if defined (SAWTCH_HAS_WEBUI)
+    return new SawtchWebEditor (*this, apvts, "master", [this] (juce::WebBrowserComponent& w) { pushToUi (w); }, 1180, 760);
+#else
+    return new juce::GenericAudioProcessorEditor (*this);
+#endif
+}
+
+#if defined (SAWTCH_HAS_WEBUI)
+void SawtchMasterProcessor::pushToUi (juce::WebBrowserComponent& web)
+{
+    // toutes les pistes publiees par les SAWTCH PANNER
+    static thread_local sawtch::ObjectInfo objs[sawtch::kMaxObjects];
+    const int n = registry.snapshot (objs, sawtch::kMaxObjects);
+
+    juce::Array<juce::var> list;
+    for (int i = 0; i < n; ++i)
+    {
+        const auto& o = objs[i];
+        juce::DynamicObject::Ptr d = new juce::DynamicObject();
+        d->setProperty ("i", juce::String::toHexString ((juce::int64) o.id));
+        d->setProperty ("n", juce::String::fromUTF8 (o.name));
+        d->setProperty ("c", sawtchui::colourToHex (o.color));
+        d->setProperty ("h", (o.flags & 2u) ? 2 : 1);
+        d->setProperty ("a", o.az);
+        d->setProperty ("e", o.el);
+        d->setProperty ("d", o.dist);
+        d->setProperty ("l", o.level);
+        d->setProperty ("r", o.roomLevel);
+        d->setProperty ("m", o.roomMix);
+        list.add (juce::var (d.get()));
+    }
+    web.emitEventIfBrowserIsVisible ("objects", juce::var (list));
+
+    int version = 0;
+    juce::StringArray names;
+    {
+        const juce::ScopedLock sl (presetLock);
+        version = presetsVersion;
+        names = presetNames;
+    }
+    if (version != lastHpVersion || (uiTick++ % 30) == 0)
+    {
+        lastHpVersion = version;
+        juce::Array<juce::var> hp;
+        for (const auto& nm : names) hp.add (juce::var (nm));
+        juce::DynamicObject::Ptr h = new juce::DynamicObject();
+        h->setProperty ("list", hp);
+        h->setProperty ("dir", presetDir.getFullPathName());
+        web.emitEventIfBrowserIsVisible ("headphones", juce::var (h.get()));
+    }
+
+    juce::Array<juce::var> s;
+    s.add (meterL.load());
+    s.add (meterR.load());
+    juce::DynamicObject::Ptr m = new juce::DynamicObject();
+    m->setProperty ("s", s);
+    web.emitEventIfBrowserIsVisible ("meters", juce::var (m.get()));
+}
+#endif
+
+void SawtchMasterProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    auto state = apvts.copyState();
+    if (auto xml = state.createXml())
+        copyXmlToBinary (*xml, destData);
+}
+
+void SawtchMasterProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    if (auto xml = getXmlFromBinary (data, sizeInBytes))
+        if (xml->hasTagName (apvts.state.getType()))
+            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+}
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+{
+    return new SawtchMasterProcessor();
+}

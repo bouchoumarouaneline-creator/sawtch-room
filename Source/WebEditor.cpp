@@ -1,0 +1,99 @@
+#include "WebEditor.h"
+
+#ifdef SAWTCH_HAS_WEBUI
+
+#include <UIData.h>
+#include <cstring>
+
+namespace
+{
+const char* const kSliderIds[] = { "azimuth", "elevation", "distance", "roomMix", "width", "length", "height", "absorption", "hpIndex" };
+const char* const kToggleIds[] = { "bypass", "correction" };
+const char* const kComboIds[] = { "outputMode", "monitorMode" };
+}
+
+SawtchWebEditor::SawtchWebEditor (juce::AudioProcessor& p, juce::AudioProcessorValueTreeState& state,
+                                  const juce::String& role, Tick onTick, int width, int height)
+    : juce::AudioProcessorEditor (p), tick (std::move (onTick))
+{
+    for (auto* id : kSliderIds) sliderRelays.push_back (std::make_unique<juce::WebSliderRelay> (juce::String (id)));
+    for (auto* id : kToggleIds) toggleRelays.push_back (std::make_unique<juce::WebToggleButtonRelay> (juce::String (id)));
+    for (auto* id : kComboIds) comboRelays.push_back (std::make_unique<juce::WebComboBoxRelay> (juce::String (id)));
+
+    auto options = juce::WebBrowserComponent::Options {}
+                       .withNativeIntegrationEnabled()
+                       .withInitialisationData ("role", role)
+                       .withResourceProvider ([this] (const juce::String& url) { return getResource (url); });
+
+    for (auto& r : sliderRelays) options = std::move (options).withOptionsFrom (*r);
+    for (auto& r : toggleRelays) options = std::move (options).withOptionsFrom (*r);
+    for (auto& r : comboRelays) options = std::move (options).withOptionsFrom (*r);
+
+    web = std::make_unique<juce::WebBrowserComponent> (options);
+
+    // on ne relie que les parametres qui existent dans ce plugin (le Panner n'a pas "correction", etc.)
+    for (size_t i = 0; i < sliderRelays.size(); ++i)
+        if (auto* prm = state.getParameter (kSliderIds[i]))
+            sliderAtt.push_back (std::make_unique<juce::WebSliderParameterAttachment> (*prm, *sliderRelays[i], nullptr));
+    for (size_t i = 0; i < toggleRelays.size(); ++i)
+        if (auto* prm = state.getParameter (kToggleIds[i]))
+            toggleAtt.push_back (std::make_unique<juce::WebToggleButtonParameterAttachment> (*prm, *toggleRelays[i], nullptr));
+    for (size_t i = 0; i < comboRelays.size(); ++i)
+        if (auto* prm = state.getParameter (kComboIds[i]))
+            comboAtt.push_back (std::make_unique<juce::WebComboBoxParameterAttachment> (*prm, *comboRelays[i], nullptr));
+
+    addAndMakeVisible (*web);
+    web->goToURL (juce::WebBrowserComponent::getResourceProviderRoot());
+
+    setResizable (true, true);
+    setResizeLimits (860, 560, 1700, 1100);
+    setSize (width, height);
+    startTimerHz (30);
+}
+
+SawtchWebEditor::~SawtchWebEditor()
+{
+    stopTimer();
+}
+
+void SawtchWebEditor::resized()
+{
+    if (web != nullptr)
+        web->setBounds (getLocalBounds());
+}
+
+void SawtchWebEditor::timerCallback()
+{
+    if (tick && web != nullptr)
+        tick (*web);
+}
+
+std::optional<juce::WebBrowserComponent::Resource> SawtchWebEditor::getResource (const juce::String& url)
+{
+    const auto path = (url == "/" || url.isEmpty()) ? juce::String ("index.html") : url.fromFirstOccurrenceOf ("/", false, false);
+
+    const char* data = nullptr;
+    int size = 0;
+    const char* mime = "text/plain";
+
+    if (path == "index.html")
+    {
+        data = UIData::index_html;
+        size = UIData::index_htmlSize;
+        mime = "text/html";
+    }
+    else if (path == "juce/index.js")
+    {
+        data = UIData::index_js;
+        size = UIData::index_jsSize;
+        mime = "text/javascript";
+    }
+    else
+        return std::nullopt;
+
+    std::vector<std::byte> bytes ((size_t) size);
+    std::memcpy (bytes.data(), data, (size_t) size);
+    return juce::WebBrowserComponent::Resource { std::move (bytes), juce::String (mime) };
+}
+
+#endif

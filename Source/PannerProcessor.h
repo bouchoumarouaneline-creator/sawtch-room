@@ -1,0 +1,96 @@
+// SAWTCH PANNER : 1 instance par piste. Rend la piste en binaural (HRTF) + salle, et publie sa position
+// (nom, couleur de la piste du DAW, mono/stereo, azimut, elevation, distance, niveaux) pour SAWTCH 8D ROOM.
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <atomic>
+#include <vector>
+
+#include "PluginCommon.h"
+#include "SharedRegistry.h"
+#include "SpatialEngine.h"
+#include "WebEditor.h"
+
+class SawtchPannerProcessor : public juce::AudioProcessor,
+                              private juce::Timer
+{
+public:
+    SawtchPannerProcessor();
+    ~SawtchPannerProcessor() override;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return "SAWTCH PANNER"; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override;
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    // nom et couleur de la piste donnes par le DAW (Nuendo/Cubase : oui)
+    void updateTrackProperties (const TrackProperties& properties) override;
+
+    juce::AudioProcessorValueTreeState apvts;
+
+#if defined (SAWTCH_HAS_WEBUI)
+    void pushToUi (juce::WebBrowserComponent& web);
+#endif
+
+private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    void timerCallback() override;
+    void publishNow (float level, float roomLevel);
+
+    std::atomic<float>* pAz = nullptr;
+    std::atomic<float>* pEl = nullptr;
+    std::atomic<float>* pDist = nullptr;
+    std::atomic<float>* pMix = nullptr;
+    std::atomic<float>* pWidth = nullptr;
+    std::atomic<float>* pLength = nullptr;
+    std::atomic<float>* pHeight = nullptr;
+    std::atomic<float>* pAbs = nullptr;
+    std::atomic<float>* pBypass = nullptr;
+
+    sawtch::HrtfSet hrtfBase, hrtfHost;
+    sawtch::SpatialEngine engine;
+    sawtch::Delay dryDelayL, dryDelayR;
+    bool hrtfOk = false;
+
+    int maxBlock = 512;
+    double sampleRateHz = 48000.0;
+    std::vector<float> inL, inR, dryL, dryR, outL, outR;
+    juce::SmoothedValue<float> wet;
+
+    // registre partage
+    sawtch::Registry registry;
+    std::uint64_t regId = 0;
+    int slot = -1;
+    juce::CriticalSection trackLock;
+    juce::String trackName;
+    juce::uint32 trackColour = 0xff66ff00u;
+    std::atomic<std::int64_t> lastAudioMs { 0 };
+    std::atomic<int> numInputsSeen { 1 };
+
+    // niveaux (0..1 apres toMeter) lus par l'interface
+    float sIn = 0.0f, sOutL = 0.0f, sOutR = 0.0f, sRoom = 0.0f;
+    std::atomic<float> inMeter { 0.0f }, outMeterL { 0.0f }, outMeterR { 0.0f }, roomMeter { 0.0f };
+
+    juce::String lastTrackKey, lastMasterKey;
+    int uiTick = 0;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SawtchPannerProcessor)
+};
