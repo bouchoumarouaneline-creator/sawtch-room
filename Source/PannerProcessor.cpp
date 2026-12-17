@@ -62,10 +62,10 @@ bool SawtchPannerProcessor::isBusesLayoutSupported (const BusesLayout& layouts) 
 void SawtchPannerProcessor::updateTrackProperties (const TrackProperties& properties)
 {
     const juce::ScopedLock sl (trackLock);
-    if (properties.name.has_value() && properties.name->isNotEmpty())
-        trackName = *properties.name;
-    if (properties.colour.has_value())
-        trackColour = properties.colour->getARGB() | 0xff000000u;
+    if (properties.name.isNotEmpty())
+        trackName = properties.name;
+    if (! properties.colour.isTransparent())
+        trackColour = properties.colour.getARGB() | 0xff000000u;
     registry.setName (slot, regId, trackName.toRawUTF8(), trackColour);
 }
 
