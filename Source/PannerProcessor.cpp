@@ -181,7 +181,7 @@ void SawtchPannerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
 void SawtchPannerProcessor::publishNow (float level, float roomLevel)
 {
-    const std::uint32_t flags = numInputsSeen.load (std::memory_order_relaxed) > 1 ? 2u : 0u;
+    const std::uint32_t flags = getTotalNumInputChannels() > 1 ? 2u : 0u;
     registry.publish (slot, regId, pAz->load(), pEl->load(), pDist->load(), level, roomLevel, pMix->load(), flags);
 }
 
@@ -222,7 +222,7 @@ void SawtchPannerProcessor::pushToUi (juce::WebBrowserComponent& web)
         name = trackName;
         colour = trackColour;
     }
-    const int channels = numInputsSeen.load() > 1 ? 2 : 1;
+    const int channels = getTotalNumInputChannels() > 1 ? 2 : 1;
     const bool refresh = (uiTick++ % 30) == 0;
     const juce::String trackKey = name + "|" + juce::String ((juce::int64) colour) + "|" + juce::String (channels);
     if (trackKey != lastTrackKey || refresh)
