@@ -167,7 +167,7 @@ const Bridge={on:false,sl:{},tg:{},cb:{},
   cb('outputMode',i=>setSeg('out',i?'ste':'bin',v=>S.out=v));cb('monitorMode',i=>setSeg('mode',i?'prt':'mon',v=>{S.prt=v==='prt';hp()}));
   const B=window.__JUCE__.backend;
   B.addEventListener('meters',e=>M.feed(e));B.addEventListener('objects',e=>setObjs(e));B.addEventListener('track',e=>setTrack(e.n,e.c,e.h));B.addEventListener('master',e=>setMaster(e));B.addEventListener('headphones',e=>setHeadphones(e));fillHP();hp();
- }catch(e){this.on=false}},
+ }catch(e){this.on=false;OBJS.length=0;const m=String(e&&e.message||e);console.log('SAWTCH bridge error: '+m);const c=document.getElementById('cnt');if(c)c.textContent='Bridge error: '+m;}},
  begin(k){if(this.on&&this.sl[k])this.sl[k].sliderDragStarted()},
  end(k){if(this.on&&this.sl[k])this.sl[k].sliderDragEnded()},
  set(k,v){if(this.on&&this.sl[k]){const d=PRM[k];this.sl[k].setNormalisedValue((v-d.min)/(d.max-d.min))}},
@@ -277,7 +277,7 @@ function simOut(){let L=0,R=0;for(const o of OBJS){const az=((o.az%360)+540)%360
 function setRole(r){ROLE=r;document.body.dataset.role=r;$('bt').textContent=r==='master'?'SAWTCH 8D ROOM':'SAWTCH PANNER';document.title=$('bt').textContent;
  document.querySelectorAll('#role button').forEach(b=>b.classList.toggle('on',b.dataset.v===r));
  $('info').textContent=t(r==='master'?'drag2':'drag');OBJS.length=0;SEL=0;listKey='';ocKey='';
- if(r==='panner'){OBJS.push(mkObj('me',S.trkName,S.trkCol,S.trkCh));setTrack(S.trkName,S.trkCol,S.trkCh)}else if(!Bridge.on)simInit();
+ if(r==='panner'){OBJS.push(mkObj('me',S.trkName,S.trkCol,S.trkCh));setTrack(S.trkName,S.trkCol,S.trkCh)}else if(!Bridge.on&&!window.__JUCE__)simInit();
  rebuildList();fit();dirty=1}
 // ---- buttons, segments, language
 function setSeg(id,v,fn){document.querySelectorAll('#'+id+' button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));fn(v)}
