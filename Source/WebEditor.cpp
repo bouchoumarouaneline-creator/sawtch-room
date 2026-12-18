@@ -10,6 +10,17 @@ namespace
 const char* const kSliderIds[] = { "azimuth", "elevation", "distance", "roomMix", "width", "length", "height", "absorption", "hpIndex" };
 const char* const kToggleIds[] = { "bypass", "correction" };
 const char* const kComboIds[] = { "outputMode", "monitorMode" };
+
+juce::File presetDir (const juce::String& role)
+{
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+               .getChildFile ("SAWTCH").getChildFile ("presets").getChildFile (role);
+}
+
+juce::String cleanName (const juce::String& n)
+{
+    return juce::File::createLegalFileName (n.trim()).substring (0, 40);
+}
 }
 
 SawtchWebEditor::SawtchWebEditor (juce::AudioProcessor& p, juce::AudioProcessorValueTreeState& state,
@@ -24,7 +35,41 @@ SawtchWebEditor::SawtchWebEditor (juce::AudioProcessor& p, juce::AudioProcessorV
                        .withNativeIntegrationEnabled()
                        .withInitialisationData ("role", role)
                        .withResourceProvider ([this] (const juce::String& url) { return getResource (url); },
-                                              std::optional<juce::String> (juce::String ("*")));  // ACAO: needed for import() of juce/index.js in WKWebView
+                                              std::optional<juce::String> (juce::String ("*")))  // ACAO: needed for import() of juce/index.js in WKWebView
+        .withNativeFunction ("presetList", [role] (const juce::Array<juce::var>&, juce::WebBrowserComponent::NativeFunctionCompletion done)
+        {
+            juce::Array<juce::var> names;
+            auto files = presetDir (role).findChildFiles (juce::File::findFiles, false, "*.xml");
+            files.sort();
+            for (auto& f : files) names.add (f.getFileNameWithoutExtension());
+            done (juce::var (names));
+        })
+        .withNativeFunction ("presetSave", [role, &state] (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion done)
+        {
+            const auto name = args.isEmpty() ? juce::String() : cleanName (args[0].toString());
+            if (name.isEmpty()) { done (juce::var (false)); return; }
+            auto dir = presetDir (role);
+            dir.createDirectory();
+            if (auto xml = state.copyState().createXml())
+                done (juce::var (xml->writeTo (dir.getChildFile (name + ".xml"))));
+            else
+                done (juce::var (false));
+        })
+        .withNativeFunction ("presetLoad", [role, &state] (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion done)
+        {
+            const auto name = args.isEmpty() ? juce::String() : cleanName (args[0].toString());
+            auto xml = juce::parseXML (presetDir (role).getChildFile (name + ".xml"));
+            if (name.isEmpty() || xml == nullptr) { done (juce::var (false)); return; }
+            for (auto* e : xml->getChildIterator())
+            {
+                if (! e->hasTagName ("PARAM")) continue;
+                const auto id = e->getStringAttribute ("id");
+                if (id == "bypass" || id == "hpIndex" || id == "correction") continue;   // reglages d'ecoute, pas de la scene
+                if (auto* prm = state.getParameter (id))
+                    prm->setValueNotifyingHost (prm->convertTo0to1 ((float) e->getDoubleAttribute ("value")));
+            }
+            done (juce::var (true));
+        });
 
     for (auto& r : sliderRelays) options = std::move (options).withOptionsFrom (*r);
     for (auto& r : toggleRelays) options = std::move (options).withOptionsFrom (*r);
