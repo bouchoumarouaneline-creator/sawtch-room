@@ -90,6 +90,12 @@ std::optional<juce::WebBrowserComponent::Resource> SawtchWebEditor::getResource 
         size = UIData::index_jsSize;
         mime = "text/javascript";
     }
+    else if (path == "juce/check_native_interop.js")
+    {
+        data = UIData::check_native_interop_js;
+        size = UIData::check_native_interop_jsSize;
+        mime = "text/javascript";
+    }
     else
         return std::nullopt;
 
