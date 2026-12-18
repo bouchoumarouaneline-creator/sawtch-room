@@ -23,7 +23,8 @@ SawtchWebEditor::SawtchWebEditor (juce::AudioProcessor& p, juce::AudioProcessorV
     auto options = juce::WebBrowserComponent::Options {}
                        .withNativeIntegrationEnabled()
                        .withInitialisationData ("role", role)
-                       .withResourceProvider ([this] (const juce::String& url) { return getResource (url); });
+                       .withResourceProvider ([this] (const juce::String& url) { return getResource (url); },
+                                              std::optional<juce::String> (juce::String ("*")));  // ACAO: needed for import() of juce/index.js in WKWebView
 
     for (auto& r : sliderRelays) options = std::move (options).withOptionsFrom (*r);
     for (auto& r : toggleRelays) options = std::move (options).withOptionsFrom (*r);
