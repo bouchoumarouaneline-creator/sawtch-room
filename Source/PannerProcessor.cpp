@@ -205,7 +205,7 @@ void SawtchPannerProcessor::timerCallback()
 juce::AudioProcessorEditor* SawtchPannerProcessor::createEditor()
 {
 #if defined (SAWTCH_HAS_WEBUI)
-    return new SawtchWebEditor (*this, apvts, "panner", [this] (juce::WebBrowserComponent& w) { pushToUi (w); }, 480, 960);
+    return new SawtchWebEditor (*this, apvts, "panner", [this] (juce::WebBrowserComponent& w) { pushToUi (w); }, 400, 640);
 #else
     return new juce::GenericAudioProcessorEditor (*this);
 #endif
