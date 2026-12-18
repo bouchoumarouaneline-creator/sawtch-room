@@ -177,6 +177,8 @@ public:
     {
         HrtfSet::unitVector (azDeg, elDeg, tx, ty, tz);
         tGain = 1.0f / std::max (distM, 0.25f);
+        // absorption de l'air : plus la source est loin, plus les aigus disparaissent (1 m = aucun filtre, ~12 m = ~4 kHz)
+        tCut = std::max (3500.0f, std::min (20000.0f, 20000.0f / (1.0f + 0.35f * std::max (0.0f, distM - 1.0f))));
     }
 
     // n peut etre > maxBlock : on decoupe
@@ -265,6 +267,22 @@ private:
             outR[i] *= g;
         }
 
+        // 4b) filtre passe-bas de distance (1 pole, coupure lissee)
+        cut += alpha * (tCut - cut);
+        if (cut < 17000.0f)
+        {
+            const float a = std::exp (-6.2831853f * cut / (float) fs);
+            for (int i = 0; i < n; ++i)
+            {
+                lpL = (1.0f - a) * outL[i] + a * lpL;
+                lpR = (1.0f - a) * outR[i] + a * lpR;
+                outL[i] = lpL;
+                outR[i] = lpR;
+            }
+        }
+        else
+            lpL = lpR = 0.0f;
+
         // 5) decalage de l'historique
         std::memmove (ext.data(), ext.data() + n, (size_t) history * sizeof (float));
         first = false;
@@ -277,6 +295,7 @@ private:
 
     float tx = 1.0f, ty = 0.0f, tz = 0.0f, tGain = 1.0f;  // cible
     float cx = 1.0f, cy = 0.0f, cz = 0.0f, gain = 1.0f;   // etat lisse
+    float tCut = 20000.0f, cut = 20000.0f, lpL = 0.0f, lpR = 0.0f;
     int currentK = -1;
     bool first = true;
 };
