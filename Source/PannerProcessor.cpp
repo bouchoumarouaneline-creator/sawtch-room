@@ -89,6 +89,9 @@ void SawtchPannerProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
 
     wet.reset (sampleRate, 0.02);
     wet.setCurrentAndTargetValue (pBypass->load() > 0.5f ? 0.0f : 1.0f);
+    stW.reset (sampleRate, 0.03);   stW.setCurrentAndTargetValue (0.0f);
+    stPan.reset (sampleRate, 0.02); stPan.setCurrentAndTargetValue (0.0f);
+    stGain.reset (sampleRate, 0.02); stGain.setCurrentAndTargetValue (1.0f);
     setLatencySamples (sawtch::SpatialEngine::kLatency);
 }
 
@@ -127,6 +130,13 @@ void SawtchPannerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     engine.setParams (-az, el, dist, room, mix);
     wet.setTargetValue (pBypass->load() > 0.5f ? 0.0f : 1.0f);
 
+    // Mixdown choisi sur le 8D ROOM : 0 = binaural (HRTF + salle), 1 = stereo classique (pan a puissance constante)
+    const bool stereoMode = master.present && master.outputMode == 1;
+    stW.setTargetValue (stereoMode ? 1.0f : 0.0f);
+    stPan.setTargetValue (std::sin (juce::degreesToRadians (az)));        // + = droite, devant/derriere replies
+    stGain.setTargetValue (1.0f / juce::jmax (dist, 0.25f));
+    const bool needBinaural = ! (stW.getTargetValue() > 0.5f && ! stW.isSmoothing());
+
     const float blockDecay = std::exp (-(float) n / (float) (sampleRateHz * 0.3));
     double sumIn = 0.0, sumOL = 0.0, sumOR = 0.0;
 
@@ -148,13 +158,36 @@ void SawtchPannerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             sumIn += (double) mo * mo;
         }
 
-        engine.process (inL.data(), stereoIn ? inR.data() : nullptr, outL.data(), outR.data(), m);
+        if (needBinaural)
+            engine.process (inL.data(), stereoIn ? inR.data() : nullptr, outL.data(), outR.data(), m);
+        else
+        {
+            std::fill (outL.begin(), outL.begin() + m, 0.0f);
+            std::fill (outR.begin(), outR.begin() + m, 0.0f);
+        }
 
         for (int i = 0; i < m; ++i)
         {
             const float w = wet.getNextValue();
-            const float l = w * outL[(size_t) i] + (1.0f - w) * dryL[(size_t) i];
-            const float r = w * outR[(size_t) i] + (1.0f - w) * dryR[(size_t) i];
+            const float sw = stW.getNextValue();
+            const float p = stPan.getNextValue();
+            const float g = stGain.getNextValue();
+            float sl, sr;   // stereo classique, aligne sur la latence du binaural
+            if (stereoIn)
+            {
+                sl = dryL[(size_t) i] * (p > 0.0f ? 1.0f - p : 1.0f) * g;
+                sr = dryR[(size_t) i] * (p < 0.0f ? 1.0f + p : 1.0f) * g;
+            }
+            else
+            {
+                const float th = (p + 1.0f) * 0.78539816f;
+                sl = dryL[(size_t) i] * std::cos (th) * g;
+                sr = dryL[(size_t) i] * std::sin (th) * g;
+            }
+            const float pl = (1.0f - sw) * outL[(size_t) i] + sw * sl;
+            const float pr = (1.0f - sw) * outR[(size_t) i] + sw * sr;
+            const float l = w * pl + (1.0f - w) * dryL[(size_t) i];
+            const float r = w * pr + (1.0f - w) * dryR[(size_t) i];
             chL[i] = l;
             chR[i] = r;
             sumOL += (double) l * l;
