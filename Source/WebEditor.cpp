@@ -47,7 +47,8 @@ SawtchWebEditor::SawtchWebEditor (juce::AudioProcessor& p, juce::AudioProcessorV
     web->goToURL (juce::WebBrowserComponent::getResourceProviderRoot());
 
     setResizable (true, true);
-    setResizeLimits (860, 560, 1700, 1100);
+    if (role == "panner") setResizeLimits (400, 640, 700, 1300);
+    else setResizeLimits (860, 560, 1700, 1100);
     setSize (width, height);
     startTimerHz (30);
 }
