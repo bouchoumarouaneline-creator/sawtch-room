@@ -148,6 +148,7 @@ body.plugin .upre.on{display:flex}
    <div class="z" id="mctl">
     <div class="seg" id="mode"><button data-v="mon" class="on" data-i="monitor"></button><button data-v="prt" data-i="print"></button></div>
     <div class="seg" id="out"><button data-v="bin" class="on" data-i="binaural"></button><button data-v="ste" data-i="stereo"></button></div>
+    <div class="seg" id="xf" title="Crossfeed (Stereo + Monitor)"><button data-v="0" class="on">XF off</button><button data-v="1">XF 1</button><button data-v="2">XF 2</button></div>
    </div>
    <div class="trk" id="trk"><svg id="tic" viewBox="0 0 30 18" aria-hidden="true"></svg><b id="tn"></b><span id="tt"></span></div>
   </div>
@@ -215,12 +216,12 @@ const Bridge={on:false,sl:{},tg:{},cb:{},
   for(const k in PRM)this.sl[k]=J.getSliderState(k);
   if(ROLE==='master'){const hs=J.getSliderState('hpIndex');this.hs=hs;hs.valueChangedEvent.addListener(()=>{HP.idx=Math.round(hs.getNormalisedValue()*63);fillHP()})}
   this.tg.bypass=J.getToggleState('bypass');this.tg.correction=J.getToggleState('correction');
-  this.cb.outputMode=J.getComboBoxState('outputMode');this.cb.monitorMode=J.getComboBoxState('monitorMode');
+  this.cb.outputMode=J.getComboBoxState('outputMode');this.cb.monitorMode=J.getComboBoxState('monitorMode');this.cb.crossfeed=J.getComboBoxState('crossfeed');
   for(const k in PRM){const s=this.sl[k],d=PRM[k],f=()=>knobSet(k,d.min+(d.max-d.min)*s.getNormalisedValue(),false);s.valueChangedEvent.addListener(f);f()}
   const tg=(n,fn)=>{const s=this.tg[n],f=()=>fn(!!s.getValue());s.valueChangedEvent.addListener(f);f()};
   tg('bypass',v=>setBtn('byp','byp',v));tg('correction',v=>{setBtn('corr','corr',v);hp()});
   const cb=(n,fn)=>{const s=this.cb[n],f=()=>fn(s.getChoiceIndex());s.valueChangedEvent.addListener(f);f()};
-  cb('outputMode',i=>setSeg('out',i?'ste':'bin',v=>S.out=v));cb('monitorMode',i=>setSeg('mode',i?'prt':'mon',v=>{S.prt=v==='prt';hp()}));
+  cb('outputMode',i=>setSeg('out',i?'ste':'bin',v=>S.out=v));cb('monitorMode',i=>setSeg('mode',i?'prt':'mon',v=>{S.prt=v==='prt';hp()}));cb('crossfeed',i=>setSeg('xf',String(i),v=>{}));
   const B=window.__JUCE__.backend;
   B.addEventListener('meters',e=>M.feed(e));B.addEventListener('objects',e=>setObjs(e));B.addEventListener('track',e=>setTrack(e.n,e.c,e.h));B.addEventListener('master',e=>setMaster(e));B.addEventListener('headphones',e=>setHeadphones(e));fillHP();hp();
  }catch(e){this.on=false;OBJS.length=0;const m=String(e&&e.message||e);console.log('SAWTCH bridge error: '+m);banner('Bridge error: '+m);const c=document.getElementById('cnt');if(c)c.textContent='Bridge error: '+m;}},
@@ -339,7 +340,7 @@ function setRole(r){ROLE=r;document.body.dataset.role=r;$('bt').textContent=r===
 function setSeg(id,v,fn){document.querySelectorAll('#'+id+' button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));fn(v)}
 function seg(id,fn){document.querySelectorAll('#'+id+' button').forEach(b=>b.onclick=()=>setSeg(id,b.dataset.v,fn))}
 function setBtn(id,key,v){S[key]=v;$(id).classList.toggle('on',v)}
-seg('mode',v=>{S.prt=v==='prt';hp();Bridge.cho('monitorMode',S.prt?1:0)});seg('out',v=>{S.out=v;Bridge.cho('outputMode',v==='ste'?1:0)});
+seg('mode',v=>{S.prt=v==='prt';hp();Bridge.cho('monitorMode',S.prt?1:0)});seg('out',v=>{S.out=v;Bridge.cho('outputMode',v==='ste'?1:0)});seg('xf',v=>Bridge.cho('crossfeed',+v));
 seg('lang',v=>{S.lang=v;document.documentElement.lang=v;document.documentElement.dir=v==='ar'?'rtl':'ltr';tx()});
 seg('chs',v=>setTrack(S.trkName,S.trkCol,+v));
 $('byp').onclick=()=>{setBtn('byp','byp',!S.byp);dirty=1;Bridge.tog('bypass',S.byp)};
