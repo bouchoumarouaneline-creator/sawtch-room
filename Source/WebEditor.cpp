@@ -9,7 +9,7 @@ namespace
 {
 const char* const kSliderIds[] = { "azimuth", "elevation", "distance", "roomMix", "width", "length", "height", "absorption", "hpIndex" };
 const char* const kToggleIds[] = { "bypass", "correction" };
-const char* const kComboIds[] = { "outputMode", "monitorMode" };
+const char* const kComboIds[] = { "outputMode", "monitorMode", "crossfeed" };
 
 juce::File presetDir (const juce::String& role)
 {
