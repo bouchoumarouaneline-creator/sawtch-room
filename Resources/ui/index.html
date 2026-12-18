@@ -118,6 +118,21 @@ html,body{overflow:hidden}
 .ol::-webkit-scrollbar{width:6px}.ol::-webkit-scrollbar-thumb{background:#38506a;border-radius:3px}.ol::-webkit-scrollbar-track{background:transparent}
 .ol .or{flex:0 0 auto}
 @media (min-width:561px){body[data-role=master] .grid{grid-template-rows:minmax(0,1fr) auto!important}body[data-role=master] #cStage{min-height:0}}
+/* ---- PANNER = compact pro strip: 3D room + 8 essential knobs only (no meter, no extras) ---- */
+body[data-role=panner] #cOut,body[data-role=panner] #cObj .row,body[data-role=panner] #cObj .rd,body[data-role=panner] #cRoom .row,body[data-role=panner] #cRoom .rd,body[data-role=panner] #cRoom .lnk,body[data-role=panner] #cStage .info{display:none!important}
+body[data-role=panner] .win{max-width:420px;padding:8px;gap:8px}
+body[data-role=panner] .bar{grid-template-columns:auto 1fr auto;padding:6px 10px;gap:8px}
+body[data-role=panner] .bar .brand{font-size:12px;letter-spacing:.16em}
+body[data-role=panner] .bar .lg{height:20px;margin-inline-end:8px}
+body[data-role=panner] .trk{min-width:0;padding:3px 8px}
+body[data-role=panner] .bar button{padding:4px 8px;font-size:11px}
+body[data-role=panner] .grid{gap:8px;grid-template-areas:"stage stage" "obj room"!important}
+body[data-role=panner] .grid>#cStage{min-height:0;padding:6px}
+body[data-role=panner] .grid>#cObj,body[data-role=panner] .grid>#cRoom{padding:8px 6px}
+body[data-role=panner] .card h2{margin:0 0 6px;font-size:10px}
+body[data-role=panner] .kns{gap:6px 2px;flex:0 0 auto}
+body[data-role=panner] .kn{width:82px}body[data-role=panner] .kn svg{width:60px;height:60px}body[data-role=panner] .kn b{font-size:12px}body[data-role=panner] .kn span{font-size:11px}
+body[data-role=panner] .grid{grid-template-rows:minmax(220px,1fr) auto!important}body[data-role=panner] .grid>#cStage{min-height:220px}body[data-role=panner] .kns{align-content:start}
 </style>
 </head>
 <body data-role="master">
