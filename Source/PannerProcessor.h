@@ -73,7 +73,7 @@ private:
     int maxBlock = 512;
     double sampleRateHz = 48000.0;
     std::vector<float> inL, inR, dryL, dryR, outL, outR;
-    juce::SmoothedValue<float> wet;
+    juce::SmoothedValue<float> wet, stW, stPan, stGain;   // stW : 0 binaural .. 1 stereo (mixdown simple)
 
     // registre partage
     sawtch::Registry registry;
