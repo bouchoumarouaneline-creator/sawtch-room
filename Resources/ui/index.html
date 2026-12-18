@@ -109,6 +109,15 @@ body[data-role=panner] .grid>#cObj{grid-area:obj!important}
 body[data-role=panner] .grid>#cRoom{grid-area:room!important}
 body[data-role=panner] .grid>#cOut{grid-area:out!important;min-height:150px}
 body[data-role=panner] .kns{gap:6px}
+/* ---- fixed-size window: adding tracks never grows the UI; OBJECTS list scrolls with the mouse ---- */
+html,body{overflow:hidden}
+.win{height:100vh;min-height:0;box-sizing:border-box;overflow:hidden}
+.grid{min-height:0}
+#cList{min-height:0;overflow:hidden}
+#cList .ol{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding-right:3px}
+.ol::-webkit-scrollbar{width:6px}.ol::-webkit-scrollbar-thumb{background:#38506a;border-radius:3px}.ol::-webkit-scrollbar-track{background:transparent}
+.ol .or{flex:0 0 auto}
+@media (min-width:561px){body[data-role=master] .grid{grid-template-rows:minmax(0,1fr) auto!important}body[data-role=master] #cStage{min-height:0}}
 </style>
 </head>
 <body data-role="master">
