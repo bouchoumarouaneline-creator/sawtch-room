@@ -101,6 +101,14 @@ body[data-role=master] h2{letter-spacing:.14em;text-transform:uppercase;color:#7
 body[data-role=master] .brand,body[data-role=master] #bt{color:var(--acc)}
 body[data-role=master] .seg button.on,body[data-role=master] button.tg.on{background:#38bdf8;border-color:#38bdf8;color:#001018}
 body[data-role=master] .kns svg{filter:hue-rotate(100deg)}
+/* ---- PANNER = vertical strip layout ---- */
+body[data-role=panner] .win{max-width:500px}
+body[data-role=panner] .grid{grid-template-columns:1fr 1fr!important;grid-template-rows:auto!important;grid-template-areas:"stage stage" "obj room" "out out"!important}
+body[data-role=panner] .grid>#cStage{grid-area:stage!important;min-height:300px}
+body[data-role=panner] .grid>#cObj{grid-area:obj!important}
+body[data-role=panner] .grid>#cRoom{grid-area:room!important}
+body[data-role=panner] .grid>#cOut{grid-area:out!important;min-height:150px}
+body[data-role=panner] .kns{gap:6px}
 </style>
 </head>
 <body data-role="master">
