@@ -133,6 +133,11 @@ body[data-role=panner] .card h2{margin:0 0 6px;font-size:10px}
 body[data-role=panner] .kns{gap:6px 2px;flex:0 0 auto}
 body[data-role=panner] .kn{width:82px}body[data-role=panner] .kn svg{width:60px;height:60px}body[data-role=panner] .kn b{font-size:12px}body[data-role=panner] .kn span{font-size:11px}
 body[data-role=panner] .grid{grid-template-rows:minmax(220px,1fr) auto!important}body[data-role=panner] .grid>#cStage{min-height:220px}body[data-role=panner] .kns{align-content:start}
+/* ---- user presets bar ---- */
+.upre{display:none;gap:6px;align-items:center}
+body.plugin .upre.on{display:flex}
+.upre select{flex:1 1 auto;min-width:0}.upre input{flex:1 1 auto;min-width:0}
+.upre button{white-space:nowrap}
 </style>
 </head>
 <body data-role="master">
@@ -152,7 +157,7 @@ body[data-role=panner] .grid{grid-template-rows:minmax(220px,1fr) auto!important
    <button id="byp" class="tg" data-i="bypass"></button>
    <div class="seg" id="lang"><button data-v="en" class="on">EN</button><button data-v="fr">FR</button><button data-v="ar">&#1593;</button></div>
   </div>
- </header>
+ </header><div class="upre" id="upz"><select id="upsel" aria-label="Presets"></select><input id="upname" class="hide" maxlength="24" placeholder="Preset name + Enter" aria-label="Preset name" style="user-select:text;-webkit-user-select:text"><button id="upadd">+ Save</button></div>
  <main class="grid">
   <section class="card side" id="cObj"><h2 data-i="obj"></h2><div class="kns" id="k1"></div>
    <div class="row"><button class="tg on" id="sig" data-i="signal"></button><button class="tg" id="orb" data-i="orbit"></button></div>
@@ -193,13 +198,19 @@ const t=k=>(T[S.lang]&&T[S.lang][k])||k;
 let dirty=1,ROLE='master';
 // ---- bridge to the JUCE plugin (falls back to preview mode in a plain browser)
 function banner(m){try{const d=document.createElement('div');d.style.cssText='position:fixed;left:0;right:0;top:0;z-index:99;background:#b00020;color:#fff;font:12px monospace;padding:4px 8px';d.textContent='SAWTCH: '+m;document.body.appendChild(d)}catch(e){}}
+async function refreshPre(sel){const s=$('upsel');if(!Bridge.pl)return;let l=[];try{l=await Bridge.pl()||[]}catch(_){}
+ s.textContent='';const o0=document.createElement('option');o0.value='';o0.textContent=l.length?'Presets ('+l.length+')':'Presets (empty)';s.appendChild(o0);
+ l.forEach(n=>{const o=document.createElement('option');o.value=n;o.textContent=n;s.appendChild(o)});s.value=l.includes(sel)?sel:''}
+$('upsel').onchange=async e=>{const n=e.target.value;if(n&&Bridge.pd){try{await Bridge.pd(n)}catch(_){}}};
+$('upadd').onclick=()=>{const i=$('upname');if(i.classList.contains('hide')){i.classList.remove('hide');$('upsel').classList.add('hide');$('upadd').textContent='\u2715';i.value='';i.focus()}else{i.classList.add('hide');$('upsel').classList.remove('hide');$('upadd').textContent='+ Save'}};
+$('upname').onkeydown=async e=>{if(e.key==='Escape'){$('upadd').click();return}if(e.key!=='Enter')return;const n=e.target.value.trim();if(!n||!Bridge.ps)return;let ok=false;try{ok=await Bridge.ps(n)}catch(_){}$('upadd').click();if(ok)refreshPre(n.replace(/[^\w .-]/g,''))};
 const Bridge={on:false,sl:{},tg:{},cb:{},
  async init(){try{
   for(let i=0;i<50&&!window.__JUCE__;i++)await new Promise(r=>setTimeout(r,100));
   if(!window.__JUCE__){if(location.protocol==='juce:')banner('No __JUCE__ object (native bridge missing)');return}
   const J=await import('./juce/index.js');
   const idt=window.__JUCE__.initialisationData,rr=idt&&idt.role;
-  this.on=true;document.body.classList.add('plugin');$('sig').classList.add('hide');
+  this.on=true;document.body.classList.add('plugin');try{const nf=n=>J.getNativeFunction(n);this.pl=nf('presetList');this.ps=nf('presetSave');this.pd=nf('presetLoad');$('upz').classList.add('on');refreshPre('')}catch(_){}$('sig').classList.add('hide');
   setRole((Array.isArray(rr)?rr[0]:rr)==='panner'?'panner':'master');
   for(const k in PRM)this.sl[k]=J.getSliderState(k);
   if(ROLE==='master'){const hs=J.getSliderState('hpIndex');this.hs=hs;hs.valueChangedEvent.addListener(()=>{HP.idx=Math.round(hs.getNormalisedValue()*63);fillHP()})}
