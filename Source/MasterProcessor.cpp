@@ -10,6 +10,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout SawtchMasterProcessor::creat
                                                               juce::StringArray { "Binaural", "Stereo" }, 0));
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "monitorMode", 1 }, "Monitor Mode",
                                                               juce::StringArray { "Monitor", "Print" }, 0));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "crossfeed", 1 }, "Crossfeed",
+                                                              juce::StringArray { "Off", "Light", "Medium" }, 0));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "hpIndex", 1 }, "Headphone Preset", 0, 63, 0));
     return layout;
 }
@@ -29,6 +31,7 @@ SawtchMasterProcessor::SawtchMasterProcessor()
     pMonMode = apvts.getRawParameterValue ("monitorMode");
     pCorrection = apvts.getRawParameterValue ("correction");
     pHpIndex = apvts.getRawParameterValue ("hpIndex");
+    pXfeed = apvts.getRawParameterValue ("crossfeed");
     presetDir = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("SAWTCH").getChildFile ("headphones");
     presetDir.createDirectory();
     scanPresets();
@@ -65,6 +68,14 @@ void SawtchMasterProcessor::prepareToPlay (double sampleRate, int)
 {
     sampleRateHz = sampleRate;
     eq.prepare (sampleRate);
+    xfLen = juce::jmax (1, (int) std::lround (sampleRate * 0.00025));   // ~0.25 ms (difference de trajet inter-aurale)
+    xfBufL.assign ((size_t) xfLen, 0.0f);
+    xfBufR.assign ((size_t) xfLen, 0.0f);
+    xfPos = 0;
+    xfLpL = xfLpR = 0.0f;
+    xfCoef = 1.0f - std::exp (-6.2831853f * 700.0f / (float) sampleRate);   // passe-bas ~700 Hz (l'oreille opposee n'entend que les graves)
+    xfGain.reset (sampleRate, 0.03);
+    xfGain.setCurrentAndTargetValue (0.0f);
     eqSeq = 0;
     lastEqKey = {};
 }
@@ -130,6 +141,32 @@ void SawtchMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     const int n = buffer.getNumSamples();
     if (n <= 0 || buffer.getNumChannels() < 2)
         return;
+
+    {
+        const int xf = (int) std::lround (pXfeed->load());
+        const bool xfOn = xf > 0 && (int) std::lround (pOutMode->load()) == 1
+                          && (int) std::lround (pMonMode->load()) == 0 && pBypass->load() < 0.5f;
+        xfGain.setTargetValue (xfOn ? (xf == 1 ? 0.20f : 0.35f) : 0.0f);
+        if (xfGain.isSmoothing() || xfGain.getTargetValue() > 0.0f)
+        {
+            float* pl = buffer.getWritePointer (0);
+            float* pr = buffer.getWritePointer (1);
+            for (int i = 0; i < n; ++i)
+            {
+                const float g = xfGain.getNextValue();
+                const float l = pl[i], r = pr[i];
+                xfLpL += xfCoef * (l - xfLpL);
+                xfLpR += xfCoef * (r - xfLpR);
+                const float dl = xfBufL[(size_t) xfPos], dr = xfBufR[(size_t) xfPos];   // sortie retardee de l'autre canal
+                xfBufL[(size_t) xfPos] = xfLpL;
+                xfBufR[(size_t) xfPos] = xfLpR;
+                if (++xfPos >= xfLen) xfPos = 0;
+                const float norm = 1.0f / (1.0f + g);
+                pl[i] = (l + g * dr) * norm;
+                pr[i] = (r + g * dl) * norm;
+            }
+        }
+    }
 
     if (eqChannel.readIfNew (eqTmp, eqSeq))
         eq.setCoeffs (eqTmp);
