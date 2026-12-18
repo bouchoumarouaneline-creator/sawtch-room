@@ -62,6 +62,13 @@ private:
     std::atomic<float>* pMonMode = nullptr;
     std::atomic<float>* pCorrection = nullptr;
     std::atomic<float>* pHpIndex = nullptr;
+    std::atomic<float>* pXfeed = nullptr;
+
+    // Crossfeed (mode Stereo + Monitor uniquement) : une partie de chaque canal passe, filtree et retardee, dans l'autre oreille
+    std::vector<float> xfBufL, xfBufR;
+    int xfLen = 12, xfPos = 0;
+    float xfLpL = 0.0f, xfLpR = 0.0f, xfCoef = 0.1f;
+    juce::SmoothedValue<float> xfGain;
 
     sawtch::Registry registry;
     double sampleRateHz = 48000.0;
