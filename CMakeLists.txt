@@ -38,7 +38,7 @@ else()
 endif()
 
 # ---- fabrique un plugin (VST3 + AU)
-function(sawtch_add_plugin target product code source)
+function(sawtch_add_plugin target product code source cats)
     juce_add_plugin(${target}
         COMPANY_NAME "SAWTCH"
         PRODUCT_NAME "${product}"
@@ -48,7 +48,7 @@ function(sawtch_add_plugin target product code source)
         IS_SYNTH FALSE
         NEEDS_MIDI_INPUT FALSE
         NEEDS_MIDI_OUTPUT FALSE
-        VST3_CATEGORIES Fx Spatial
+        VST3_CATEGORIES ${cats}
         AU_MAIN_TYPE kAudioUnitType_Effect
         COPY_PLUGIN_AFTER_BUILD ${SAWTCH_COPY}
         ${SAWTCH_WEB})
@@ -85,8 +85,8 @@ function(sawtch_add_plugin target product code source)
 endfunction()
 
 # 1) SAWTCH PANNER : 1 par piste
-sawtch_add_plugin(SawtchPanner "SAWTCH PANNER" Spnr PannerProcessor.cpp)
+sawtch_add_plugin(SawtchPanner "SAWTCH PANNER" Spnr PannerProcessor.cpp "Spatial;Fx")
 target_link_libraries(SawtchPanner PRIVATE SawtchHrtfData)
 
 # 2) SAWTCH 8D ROOM : sur le bus master
-sawtch_add_plugin(SawtchRoom8D "SAWTCH 8D ROOM" Smst MasterProcessor.cpp)
+sawtch_add_plugin(SawtchRoom8D "SAWTCH 8D ROOM" Smst MasterProcessor.cpp "Fx")
