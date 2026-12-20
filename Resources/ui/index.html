@@ -138,6 +138,17 @@ body[data-role=panner] .grid{grid-template-rows:minmax(220px,1fr) auto!important
 body.plugin .upre.on{display:flex}
 .upre select{flex:1 1 auto;min-width:0}.upre input{flex:1 1 auto;min-width:0}
 .upre button{white-space:nowrap}
+/* ---- long track names must never resize/stretch the plugin ---- */
+.bar{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+body[data-role=panner] .bar{grid-template-columns:minmax(0,1fr) auto}
+body[data-role=panner] .bar>.z.c{grid-column:1/-1;grid-row:2;justify-content:stretch}
+body[data-role=panner] .bar>.z.c .trk{flex:1 1 auto}
+body[data-role=panner] .trk b{flex:1 1 auto;max-width:none}
+.bar>.z{min-width:0}
+.trk{min-width:0;max-width:100%;overflow:hidden}
+.trk b{display:block;min-width:0;flex:0 1 auto;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trk span{flex:none}
+html,body{overflow-x:hidden}
 </style>
 </head>
 <body data-role="master">
@@ -427,7 +438,7 @@ function draw(){
   cx.strokeStyle='rgba('+rg+','+(sel?.8:.45)+')';cx.lineWidth=1.5;ring(o.pos[0],0,o.pos[2],.3);cx.stroke();
   if(o.ch===2)figure8(o,sel,rg,lis);
   else{const sp=spr(o.col,S.byp);if(sp){const k=(sel?40:32)*p[2]/120;cx.globalAlpha=.6+.4*o.lv;cx.drawImage(sp,p[0]-128*k,p[1]-128*k,256*k,256*k);cx.globalAlpha=1}}
-  if(ROLE==='master'){cx.font=(sel?'bold ':'')+'11px sans-serif';cx.textAlign='center';cx.fillStyle=sel?'#fff':'rgba('+rg+',.95)';cx.fillText(o.name,p[0],p[1]-(o.ch===2?30:24)*p[2]-6)}}}
+  if(ROLE==='master'){cx.font=(sel?'bold ':'')+'11px sans-serif';cx.textAlign='center';cx.fillStyle=sel?'#fff':'rgba('+rg+',.95)';cx.fillText(o.name.length>16?o.name.slice(0,15)+'\u2026':o.name,p[0],p[1]-(o.ch===2?30:24)*p[2]-6)}}}
 // ---- main loop (draws only when something changes; meters capped at ~30 Hz)
 let last=performance.now(),lastDraw=0,lastMeter=0,lastList=0;
 function frame(now){requestAnimationFrame(frame);if(document.hidden)return;
