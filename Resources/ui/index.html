@@ -147,7 +147,7 @@ body[data-role=panner] .trk b{flex:1 1 auto;max-width:none}
 .bar>.z{min-width:0}
 .trk{min-width:0;max-width:100%;overflow:hidden}
 .trk b{display:block;min-width:0;flex:0 1 auto;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.trk span{flex:none}
+#bm{flex:none}#bm button{padding:2px 8px;font-size:10px;letter-spacing:.06em}.trk span{flex:none}
 html,body{overflow-x:hidden}
 /* ---- licence overlay (plugin only, shown when no valid key) ---- */
 .lic{position:fixed;inset:0;z-index:9999;background:rgba(7,9,13,.97);display:flex;align-items:center;justify-content:center;padding:18px}
@@ -173,7 +173,7 @@ html,body{overflow-x:hidden}
     <div class="seg" id="out"><button data-v="bin" class="on" data-i="binaural"></button><button data-v="ste" data-i="stereo"></button></div>
     <div class="seg" id="xf" title="Crossfeed (Stereo + Monitor)"><button data-v="0" class="on">XF off</button><button data-v="1">XF 1</button><button data-v="2">XF 2</button></div>
    </div>
-   <div class="trk" id="trk"><svg id="tic" viewBox="0 0 30 18" aria-hidden="true"></svg><b id="tn"></b><span id="tt"></span></div>
+   <div class="trk" id="trk"><svg id="tic" viewBox="0 0 30 18" aria-hidden="true"></svg><b id="tn"></b><div class="seg hide" id="bm"><button data-v="0" class="on">OBJECT</button><button data-v="1">BED</button></div><span id="tt"></span></div>
   </div>
   <div class="z r">
    <div class="seg dev" id="role"><button data-v="panner">Panner</button><button data-v="master" class="on">Master</button></div>
@@ -183,7 +183,7 @@ html,body{overflow-x:hidden}
   </div>
  </header><div class="upre" id="upz"><select id="upsel" aria-label="Presets"></select><input id="upname" class="hide" maxlength="24" placeholder="Preset name + Enter" aria-label="Preset name" style="user-select:text;-webkit-user-select:text"><button id="upadd">+ Save</button></div>
  <main class="grid">
-  <section class="card side" id="cObj"><h2 data-i="obj"></h2><div class="kns" id="k1"></div>
+  <section class="card side" id="cObj"><h2 id="oh" data-i="obj"></h2><div class="kns" id="k1"></div><div class="kns hide" id="kb"></div>
    <div class="row"><button class="tg on" id="sig" data-i="signal"></button><button class="tg" id="orb" data-i="orbit"></button></div>
    <div class="rd"><div><b id="px"></b><span>X</span></div><div><b id="py"></b><span>Y</span></div><div><b id="pz"></b><span>Z</span></div></div></section>
   <section class="card side" id="cList"><h2 data-i="objs"></h2><div class="ol" id="ol"></div>
@@ -208,15 +208,16 @@ html,body{overflow-x:hidden}
 <script>
 (()=>{'use strict';
 const $=id=>document.getElementById(id),clamp=(v,a,b)=>v<a?a:v>b?b:v,TAU=Math.PI*2;
-const T={en:{hpnone:"no correction",hpempty:"no preset found",hpdrop:"Drop AutoEq ParametricEQ .txt files in:",monitor:"Monitor",print:"Print",binaural:"Binaural",stereo:"Stereo",mono:"MONO",st:"STEREO",bypass:"Bypass",obj:"Object",objs:"Objects",objbed:"Objects & Bed · 128-Channel Mixing & Routing",room:"Room",signal:"Signal",orbit:"Orbit",free:"Free",top:"Top",front:"Front",side:"Side",rear:"Rear",az:"Azimuth",el:"Elevation",di:"Distance",mx:"Room mix",w:"Width",l:"Length",h:"Height",ab:"Absorption",vu2:"Output 2.0",hp:"Headphone correction",corr:"Correction",add:"Add preset",name:"Preset name",vol:"Volume",mode_f:"Lowest mode",studio:"Studio",hall:"Hall",large:"Large hall",custom:"Custom",mon:"Monitoring only. Switch to Print before you bounce.",prt:"Print mode: correction is off, safe to bounce.",soon:"correction curves coming soon",lim:"Distance limited by the room",drag:"Drag to orbit, scroll to zoom, drag the object to move it",drag2:"Drag to orbit, scroll to zoom, click an object to select it",linked:"Room linked to SAWTCH 8D ROOM",conn:"Tracks connected",bedcap:"BED · ROOM EFFECT (ROOM MIX)",objcap:"OBJECTS · DIRECT SOUND",bedtip:"room effect",bedl:"BED 7.1.2",objl:"OBJECTS 1–118"},
-fr:{hpnone:"aucune correction",hpempty:"aucun preset",hpdrop:"Déposez des fichiers AutoEq ParametricEQ .txt dans :",monitor:"Monitor",print:"Print",binaural:"Binaural",stereo:"Stéréo",mono:"MONO",st:"STÉRÉO",bypass:"Bypass",obj:"Objet",objs:"Objets",objbed:"Objets & Bed · Mixage et routage 128 canaux",room:"Salle",signal:"Signal",orbit:"Orbite",free:"Libre",top:"Dessus",front:"Face",side:"Côté",rear:"Arrière",az:"Azimut",el:"Élévation",di:"Distance",mx:"Mix salle",w:"Largeur",l:"Longueur",h:"Hauteur",ab:"Absorption",vu2:"Sortie 2.0",hp:"Correction casque",corr:"Correction",add:"Ajouter",name:"Nom du preset",vol:"Volume",mode_f:"Mode grave",studio:"Studio",hall:"Salle",large:"Grande salle",custom:"Perso",mon:"Écoute seulement. Passez en Print avant le bounce.",prt:"Mode Print : correction coupée, prêt pour le bounce.",soon:"courbes de correction bientôt",lim:"Distance limitée par la salle",drag:"Glisser pour tourner, molette pour zoomer, glisser l'objet pour le déplacer",drag2:"Glisser pour tourner, molette pour zoomer, cliquer un objet pour le sélectionner",linked:"Salle liée à SAWTCH 8D ROOM",conn:"Pistes connectées",bedcap:"BED · EFFET DE SALLE (ROOM MIX)",objcap:"OBJETS · SON DIRECT",bedtip:"effet de salle",bedl:"BED 7.1.2",objl:"OBJETS 1–118"},
-ar:{hpnone:"بدون تصحيح",hpempty:"ما كاين حتى preset",hpdrop:"حط ملفات AutoEq ParametricEQ .txt فهاد الفولدر:",monitor:"مراقبة",print:"تصدير",binaural:"ثنائي الأذن",stereo:"ستيريو",mono:"مونو",st:"ستيريو",bypass:"تجاوز",obj:"الصوت",objs:"الأصوات",objbed:"الأصوات والبيد · مزج وتوجيه 128 قناة",room:"الغرفة",signal:"إشارة",orbit:"دوران",free:"حر",top:"أعلى",front:"أمام",side:"جانب",rear:"خلف",az:"السمت",el:"الارتفاع",di:"المسافة",mx:"مزيج الغرفة",w:"العرض",l:"الطول",h:"العلو",ab:"الامتصاص",vu2:"الخرج 2.0",hp:"تصحيح السماعة",corr:"التصحيح",add:"إضافة",name:"اسم الإعداد",vol:"الحجم",mode_f:"أدنى رنين",studio:"استوديو",hall:"قاعة",large:"قاعة كبيرة",custom:"مخصص",mon:"للمراقبة فقط. انتقل إلى التصدير قبل الـ bounce.",prt:"وضع التصدير: التصحيح متوقف، آمن للـ bounce.",soon:"منحنيات التصحيح قريبا",lim:"المسافة محدودة بحجم الغرفة",drag:"اسحب للتدوير، العجلة للتكبير، اسحب الصوت لتحريكه",drag2:"اسحب للتدوير، العجلة للتكبير، انقر على صوت لتحديده",linked:"الغرفة مرتبطة بـ SAWTCH 8D ROOM",conn:"الـ tracks المتصلة",bedcap:"BED · تأثير الغرفة (ROOM MIX)",objcap:"الأصوات · الصوت المباشر",bedtip:"تأثير الغرفة",bedl:"BED 7.1.2",objl:"الأصوات 1–118"}};
+const T={en:{hpnone:"no correction",hpempty:"no preset found",hpdrop:"Drop AutoEq ParametricEQ .txt files in:",monitor:"Monitor",print:"Print",binaural:"Binaural",stereo:"Stereo",mono:"MONO",st:"STEREO",bedt:"Bed",bypass:"Bypass",obj:"Object",objs:"Objects",objbed:"Objects & Bed · 128-Channel Mixing & Routing",room:"Room",signal:"Signal",orbit:"Orbit",free:"Free",top:"Top",front:"Front",side:"Side",rear:"Rear",az:"Azimuth",el:"Elevation",di:"Distance",mx:"Room mix",w:"Width",l:"Length",h:"Height",ab:"Absorption",vu2:"Output 2.0",hp:"Headphone correction",corr:"Correction",add:"Add preset",name:"Preset name",vol:"Volume",mode_f:"Lowest mode",studio:"Studio",hall:"Hall",large:"Large hall",custom:"Custom",mon:"Monitoring only. Switch to Print before you bounce.",prt:"Print mode: correction is off, safe to bounce.",soon:"correction curves coming soon",lim:"Distance limited by the room",drag:"Drag to orbit, scroll to zoom, drag the object to move it",drag2:"Drag to orbit, scroll to zoom, click an object to select it",linked:"Room linked to SAWTCH 8D ROOM",conn:"Tracks connected",bedcap:"BED · ROOM EFFECT (ROOM MIX)",objcap:"OBJECTS · DIRECT SOUND",bedtip:"room effect",bedl:"BED 7.1.2",objl:"OBJECTS 1–118"},
+fr:{hpnone:"aucune correction",hpempty:"aucun preset",hpdrop:"Déposez des fichiers AutoEq ParametricEQ .txt dans :",monitor:"Monitor",print:"Print",binaural:"Binaural",stereo:"Stéréo",mono:"MONO",st:"STÉRÉO",bedt:"Bed",bypass:"Bypass",obj:"Objet",objs:"Objets",objbed:"Objets & Bed · Mixage et routage 128 canaux",room:"Salle",signal:"Signal",orbit:"Orbite",free:"Libre",top:"Dessus",front:"Face",side:"Côté",rear:"Arrière",az:"Azimut",el:"Élévation",di:"Distance",mx:"Mix salle",w:"Largeur",l:"Longueur",h:"Hauteur",ab:"Absorption",vu2:"Sortie 2.0",hp:"Correction casque",corr:"Correction",add:"Ajouter",name:"Nom du preset",vol:"Volume",mode_f:"Mode grave",studio:"Studio",hall:"Salle",large:"Grande salle",custom:"Perso",mon:"Écoute seulement. Passez en Print avant le bounce.",prt:"Mode Print : correction coupée, prêt pour le bounce.",soon:"courbes de correction bientôt",lim:"Distance limitée par la salle",drag:"Glisser pour tourner, molette pour zoomer, glisser l'objet pour le déplacer",drag2:"Glisser pour tourner, molette pour zoomer, cliquer un objet pour le sélectionner",linked:"Salle liée à SAWTCH 8D ROOM",conn:"Pistes connectées",bedcap:"BED · EFFET DE SALLE (ROOM MIX)",objcap:"OBJETS · SON DIRECT",bedtip:"effet de salle",bedl:"BED 7.1.2",objl:"OBJETS 1–118"},
+ar:{hpnone:"بدون تصحيح",hpempty:"ما كاين حتى preset",hpdrop:"حط ملفات AutoEq ParametricEQ .txt فهاد الفولدر:",monitor:"مراقبة",print:"تصدير",binaural:"ثنائي الأذن",stereo:"ستيريو",bedt:"البيد",mono:"مونو",st:"ستيريو",bypass:"تجاوز",obj:"الصوت",objs:"الأصوات",objbed:"الأصوات والبيد · مزج وتوجيه 128 قناة",room:"الغرفة",signal:"إشارة",orbit:"دوران",free:"حر",top:"أعلى",front:"أمام",side:"جانب",rear:"خلف",az:"السمت",el:"الارتفاع",di:"المسافة",mx:"مزيج الغرفة",w:"العرض",l:"الطول",h:"العلو",ab:"الامتصاص",vu2:"الخرج 2.0",hp:"تصحيح السماعة",corr:"التصحيح",add:"إضافة",name:"اسم الإعداد",vol:"الحجم",mode_f:"أدنى رنين",studio:"استوديو",hall:"قاعة",large:"قاعة كبيرة",custom:"مخصص",mon:"للمراقبة فقط. انتقل إلى التصدير قبل الـ bounce.",prt:"وضع التصدير: التصحيح متوقف، آمن للـ bounce.",soon:"منحنيات التصحيح قريبا",lim:"المسافة محدودة بحجم الغرفة",drag:"اسحب للتدوير، العجلة للتكبير، اسحب الصوت لتحريكه",drag2:"اسحب للتدوير، العجلة للتكبير، انقر على صوت لتحديده",linked:"الغرفة مرتبطة بـ SAWTCH 8D ROOM",conn:"الـ tracks المتصلة",bedcap:"BED · تأثير الغرفة (ROOM MIX)",objcap:"الأصوات · الصوت المباشر",bedtip:"تأثير الغرفة",bedl:"BED 7.1.2",objl:"الأصوات 1–118"}};
 // ---- parameters (ids and ranges MUST match the plugins: see PluginProcessor.cpp)
 const PRM={azimuth:{min:-180,max:180,def:30,u:'°',n:0,wrap:1,l:'az'},elevation:{min:-30,max:90,def:10,u:'°',n:0,l:'el'},distance:{min:.5,max:12,def:2.5,u:' m',n:1,l:'di'},roomMix:{min:0,max:100,def:35,u:'%',n:0,l:'mx'},
+bedAzimuth:{min:-180,max:180,def:0,u:'°',n:0,wrap:1,l:'az'},bedElevation:{min:-30,max:90,def:0,u:'°',n:0,l:'el'},bedDistance:{min:.5,max:12,def:1,u:' m',n:1,l:'di'},bedRoomMix:{min:0,max:100,def:0,u:'%',n:0,l:'mx'},
 width:{min:3,max:30,def:8,u:' m',n:1,l:'w',geo:1},length:{min:3,max:30,def:6,u:' m',n:1,l:'l',geo:1},height:{min:2.3,max:12,def:3.2,u:' m',n:1,l:'h',geo:1},absorption:{min:.05,max:.9,def:.22,u:'',n:2,l:'ab',geo:1}};
 const PRE={studio:[3.5,4.5,2.7,.45],hall:[6,8,3.2,.25],large:[14,20,8,.18]};
 const LIME='#66ff00';
-const S={byp:false,prt:false,out:'bin',sig:true,orb:false,corr:true,lang:'en',hp:'Audio-Technica ATH-M30x',pre:'hall',linked:false,trkName:'Voix',trkCol:'#ff8c1a',trkCh:1};
+const S={bed:true,bedCh:[],bedUp:true,byp:false,prt:false,out:'bin',sig:true,orb:false,corr:true,lang:'en',hp:'Audio-Technica ATH-M30x',pre:'hall',linked:false,trkName:'Voix',trkCol:'#ff8c1a',trkCh:1};
 for(const k in PRM)S[k]=PRM[k].def;
 const t=k=>(T[S.lang]&&T[S.lang][k])||k;
 let dirty=1,ROLE='master';
@@ -242,15 +243,15 @@ const Bridge={on:false,sl:{},tg:{},cb:{},
   setRole((Array.isArray(rr)?rr[0]:rr)==='panner'?'panner':'master');
   for(const k in PRM)this.sl[k]=J.getSliderState(k);
   if(ROLE==='master'){const hs=J.getSliderState('hpIndex');this.hs=hs;hs.valueChangedEvent.addListener(()=>{HP.idx=Math.round(hs.getNormalisedValue()*63);fillHP()})}
-  this.tg.bypass=J.getToggleState('bypass');this.tg.correction=J.getToggleState('correction');
+  this.tg.bypass=J.getToggleState('bypass');this.tg.bedMode=J.getToggleState('bedMode');this.tg.correction=J.getToggleState('correction');
   this.cb.outputMode=J.getComboBoxState('outputMode');this.cb.monitorMode=J.getComboBoxState('monitorMode');this.cb.crossfeed=J.getComboBoxState('crossfeed');
   for(const k in PRM){const s=this.sl[k],d=PRM[k],f=()=>knobSet(k,d.min+(d.max-d.min)*s.getNormalisedValue(),false);s.valueChangedEvent.addListener(f);f()}
   const tg=(n,fn)=>{const s=this.tg[n],f=()=>fn(!!s.getValue());s.valueChangedEvent.addListener(f);f()};
-  tg('bypass',v=>setBtn('byp','byp',v));tg('correction',v=>{setBtn('corr','corr',v);hp()});
+  tg('bypass',v=>setBtn('byp','byp',v));tg('bedMode',v=>setBed(v));tg('correction',v=>{setBtn('corr','corr',v);hp()});
   const cb=(n,fn)=>{const s=this.cb[n],f=()=>fn(s.getChoiceIndex());s.valueChangedEvent.addListener(f);f()};
   cb('outputMode',i=>setSeg('out',i?'ste':'bin',v=>S.out=v));cb('monitorMode',i=>setSeg('mode',i?'prt':'mon',v=>{S.prt=v==='prt';hp()}));cb('crossfeed',i=>setSeg('xf',String(i),v=>{}));
   const B=window.__JUCE__.backend;
-  B.addEventListener('meters',e=>M.feed(e));B.addEventListener('objects',e=>setObjs(e));B.addEventListener('track',e=>setTrack(e.n,e.c,e.h,e.f));B.addEventListener('master',e=>setMaster(e));B.addEventListener('headphones',e=>setHeadphones(e));fillHP();hp();
+  B.addEventListener('meters',e=>M.feed(e));B.addEventListener('objects',e=>setObjs(e));B.addEventListener('track',e=>setTrack(e.n,e.c,e.h,e.f,e.q,e.u));B.addEventListener('master',e=>setMaster(e));B.addEventListener('headphones',e=>setHeadphones(e));fillHP();hp();
  }catch(e){this.on=false;OBJS.length=0;const m=String(e&&e.message||e);console.log('SAWTCH bridge error: '+m);banner('Bridge error: '+m);const c=document.getElementById('cnt');if(c)c.textContent='Bridge error: '+m;}},
  begin(k){if(this.on&&this.sl[k])this.sl[k].sliderDragStarted()},
  end(k){if(this.on&&this.sl[k])this.sl[k].sliderDragEnded()},
@@ -291,11 +292,11 @@ function mk(host,k){const d=PRM[k],e=document.createElement('div');e.className='
  e.onkeydown=ev=>{const s=(d.max-d.min)/(ev.shiftKey?200:50),dir=(ev.key==='ArrowUp'||ev.key==='ArrowRight')?1:(ev.key==='ArrowDown'||ev.key==='ArrowLeft')?-1:0;
   if(dir){ev.preventDefault();Bridge.begin(k);knobSet(k,S[k]+dir*s,true);Bridge.end(k)}};
  paint(k)}
-['azimuth','elevation','distance','roomMix'].forEach(k=>mk('k1',k));['width','length','height','absorption'].forEach(k=>mk('k2',k));
+['azimuth','elevation','distance','roomMix'].forEach(k=>mk('k1',k));['bedAzimuth','bedElevation','bedDistance','bedRoomMix'].forEach(k=>mk('kb',k));['width','length','height','absorption'].forEach(k=>mk('k2',k));
 // ---- output 2.0 meters
 function meters(host,names){const out=[];names.forEach(n=>{const m=document.createElement('div');m.className='m';m.innerHTML='<div class="bar2"><i></i><u></u></div><span>'+n+'</span>';$(host).appendChild(m);out.push({i:m.querySelector('i'),u:m.querySelector('u'),v:0,p:0,s:-1,sp:-1,tg:0})});return out}
 const M={o:meters('vu2',['L','R']),live:0,
- feed(e){this.live=performance.now();if(!e)return;if(Array.isArray(e.b))for(let i=0;i<10;i++)BED.tg[i]=+e.b[i]||0;if(Array.isArray(e.s)){this.o[0].tg=+e.s[0]||0;this.o[1].tg=+e.s[1]||0}if(e.l!==undefined&&ROLE==='panner'&&OBJS[0])OBJS[0].lv=+e.l||0},
+ feed(e){this.live=performance.now();if(!e)return;if(Array.isArray(e.b))for(let i=0;i<10;i++)BED.tg[i]=+e.b[i]||0;if(Array.isArray(e.s)){this.o[0].tg=+e.s[0]||0;this.o[1].tg=+e.s[1]||0}if(e.l!==undefined&&ROLE==='panner')for(const o of OBJS)o.lv=+e.l||0},
  step(m,dt){m.v+=(m.tg-m.v)*.35;if(m.v>m.p)m.p=m.v;else m.p=Math.max(0,m.p-dt*.15);
   const v=Math.min(1,m.v),p=Math.min(.98,m.p);
   if(Math.abs(v-m.s)>.004){m.s=v;m.i.style.transform='scaleY('+(1-v)+')'}
@@ -351,10 +352,18 @@ function updList(){for(const o of OBJS){if(!o.row)continue;const s=Math.round(o.
  const so=OBJS[SEL];if(so){$('lx').textContent=so.pos[0].toFixed(1)+' m';$('ly').textContent=so.pos[1].toFixed(1)+' m';$('lz').textContent=so.pos[2].toFixed(1)+' m';$('lm').textContent=Math.round(so.m)+'%'}}
 // ---- track badge (Panner)
 const trkLabel=()=>(S.trkFmt||'').replace('Stereo',t('st')).replace('Mono',t('mono')).replace('>','\u2192')||t(S.trkCh===2?'st':'mono');
-function setTrack(name,col,ch,fmt){S.trkFmt=fmt||'';S.trkName=name||'Track';S.trkCol=col||LIME;S.trkCh=ch===2?2:1;
+// ---- Panner on a multichannel track: OBJECT (moves L/R) or BED (moves every channel together)
+const bedOn=()=>ROLE==='panner'&&S.bed&&S.bedCh.length>0,ak=()=>bedOn()?'bedAzimuth':'azimuth',ek=()=>bedOn()?'bedElevation':'elevation';
+function setBed(v){const k=ak();S.bed=!!v;if(S.orb&&ak()!==k){Bridge.end(k);Bridge.begin(ak())}bedUi()}
+function bedUi(){const on=bedOn();$('bm').classList.toggle('hide',!S.bedCh.length);document.querySelectorAll('#bm button').forEach(b=>b.classList.toggle('on',(b.dataset.v==='1')===S.bed));
+ $('k1').classList.toggle('hide',on);$('kb').classList.toggle('hide',!on);kn.bedElevation.el.classList.toggle('off',!S.bedUp);
+ $('oh').dataset.i=on?'bedt':'obj';$('oh').textContent=t($('oh').dataset.i);document.querySelector('#cObj .rd').classList.toggle('hide',on);
+ if(ROLE!=='panner')return;OBJS.length=0;SEL=on?-1:0;
+ if(on)S.bedCh.forEach(q=>{const o=mkObj('b'+q[0],q[0],S.trkCol,1);o.b=[+q[1]||0,+q[2]||0];OBJS.push(o)});else OBJS.push(mkObj('me',S.trkName,S.trkCol,S.trkCh));dirty=1}
+function setTrack(name,col,ch,fmt,bed,up){const bq=Array.isArray(bed)?bed:[],nb=JSON.stringify(bq)!==JSON.stringify(S.bedCh)||(up!==false)!==S.bedUp;S.bedCh=bq;S.bedUp=up!==false;S.trkFmt=fmt||'';S.trkName=name||'Track';S.trkCol=col||LIME;S.trkCh=ch===2?2:1;
  $('tn').textContent=S.trkName;$('tn').style.color=S.trkCol;$('tic').innerHTML=icon(S.trkCh,S.trkCol).replace('viewBox="0 0 22 14"','viewBox="0 0 22 14" width="30" height="18"').replace(/^<svg[^>]*>/,'').replace(/<\/svg>$/,'');
  $('tic').setAttribute('viewBox','0 0 22 14'); $('tt').textContent=trkLabel();if(LEDS.length)bedTitles();
- const o=OBJS[0];if(ROLE==='panner'&&o){o.name=S.trkName;o.col=S.trkCol;o.rgb=hexRgb(S.trkCol);o.ch=S.trkCh}dirty=1}
+ if(nb)bedUi();if(ROLE==='panner')for(const o of OBJS){o.col=S.trkCol;o.rgb=hexRgb(S.trkCol);if(!o.b){o.name=S.trkName;o.ch=S.trkCh}}dirty=1}
 function setMaster(e){if(!e||ROLE!=='panner')return;S.linked=!!e.p;$('lnk').classList.toggle('hide',!S.linked);$('k2').classList.toggle('off',S.linked);$('pre').classList.toggle('off',S.linked);
  if(S.linked){const f=(k,v)=>{if(typeof v==='number'&&isFinite(v))knobSet(k,v,false)};f('width',e.w);f('length',e.l);f('height',e.h);f('absorption',e.a)}}
 // ---- preview only: simulated tracks, bed and output
@@ -369,7 +378,7 @@ function simOut(){let L=0,R=0;for(const o of OBJS){const az=((o.az%360)+540)%360
 function setRole(r){ROLE=r;document.body.dataset.role=r;$('bt').textContent=r==='master'?'SAWTCH 8D ROOM':'SAWTCH PANNER';document.title=$('bt').textContent;
  document.querySelectorAll('#role button').forEach(b=>b.classList.toggle('on',b.dataset.v===r));
  $('info').textContent=t(r==='master'?'drag2':'drag');OBJS.length=0;SEL=0;listKey='';ocKey='';
- if(r==='panner'){OBJS.push(mkObj('me',S.trkName,S.trkCol,S.trkCh));setTrack(S.trkName,S.trkCol,S.trkCh)}else if(!Bridge.on&&!window.__JUCE__)simInit();
+ bedUi();if(r==='panner')setTrack(S.trkName,S.trkCol,S.trkCh,S.trkFmt,S.bedCh,S.bedUp);else if(!Bridge.on&&!window.__JUCE__)simInit();
  rebuildList();fit();dirty=1}
 // ---- buttons, segments, language
 function setSeg(id,v,fn){document.querySelectorAll('#'+id+' button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));fn(v)}
@@ -377,10 +386,11 @@ function seg(id,fn){document.querySelectorAll('#'+id+' button').forEach(b=>b.onc
 function setBtn(id,key,v){S[key]=v;$(id).classList.toggle('on',v)}
 seg('mode',v=>{S.prt=v==='prt';hp();Bridge.cho('monitorMode',S.prt?1:0)});seg('out',v=>{S.out=v;Bridge.cho('outputMode',v==='ste'?1:0)});seg('xf',v=>Bridge.cho('crossfeed',+v));
 seg('lang',v=>{S.lang=v;document.documentElement.lang=v;document.documentElement.dir=v==='ar'?'rtl':'ltr';tx()});
+seg('bm',v=>{setBed(v==='1');Bridge.tog('bedMode',S.bed)});
 seg('chs',v=>setTrack(S.trkName,S.trkCol,+v));
 $('byp').onclick=()=>{setBtn('byp','byp',!S.byp);dirty=1;Bridge.tog('bypass',S.byp)};
 $('sig').onclick=()=>setBtn('sig','sig',!S.sig);
-$('orb').onclick=()=>{setBtn('orb','orb',!S.orb);if(S.orb)Bridge.begin('azimuth');else Bridge.end('azimuth')};
+$('orb').onclick=()=>{setBtn('orb','orb',!S.orb);if(S.orb)Bridge.begin(ak());else Bridge.end(ak())};
 $('corr').onclick=()=>{setBtn('corr','corr',!S.corr);hp();Bridge.tog('correction',S.corr)};
 const HPS=['Audio-Technica ATH-M30x','Audio-Technica ATH-M50x','Sony WH-1000XM5','Sennheiser HD 600','AirPods Pro','AirPods Max','Samsung Galaxy Buds'];
 const HP={idx:0,list:null,dir:''};
@@ -420,11 +430,11 @@ function spr(col,byp){if(!QIMG.naturalWidth)return null;const k=byp?'byp':col;le
 cv.onpointerdown=e=>{const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;let hit=-1,bd=26;
  OBJS.forEach((o,i)=>{const p=P(o.pos[0],o.pos[1],o.pos[2]),d=Math.hypot(mx-p[0],my-p[1]);if(d<bd){bd=d;hit=i}});
  if(hit>=0&&ROLE==='master'){SEL=hit;rebuildList();dirty=1;hit=-1}
- C.drag=hit>=0&&ROLE==='panner';C.last=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing';if(C.drag){Bridge.begin('azimuth');Bridge.begin('elevation')}};
+ C.drag=hit>=0&&ROLE==='panner';C.last=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing';if(C.drag){C.k=[ak(),ek()];C.k.forEach(k=>Bridge.begin(k))}};
 cv.onpointermove=e=>{if(!C.last)return;const dx=e.clientX-C.last[0],dy=e.clientY-C.last[1];C.last=[e.clientX,e.clientY];
- if(C.drag){const sg=Math.cos(C.yaw)>=0?1:-1;knobSet('azimuth',S.azimuth+dx*.6*sg,true);knobSet('elevation',S.elevation-dy*.5,true)}
+ if(C.drag){const sg=Math.cos(C.yaw)>=0?1:-1;knobSet(C.k[0],S[C.k[0]]+dx*.6*sg,true);knobSet(C.k[1],S[C.k[1]]-dy*.5,true)}
  else{C.yaw+=dx*.008;C.pitch=clamp(C.pitch+dy*.006,0,1.55);C.ty=C.yaw;C.tp=C.pitch;dirty=1}};
-const endDrag=()=>{if(C.drag){Bridge.end('azimuth');Bridge.end('elevation')}C.last=null;C.drag=false;cv.style.cursor='grab'};cv.onpointerup=endDrag;cv.onpointercancel=endDrag;
+const endDrag=()=>{if(C.drag)C.k.forEach(k=>Bridge.end(k));C.last=null;C.drag=false;cv.style.cursor='grab'};cv.onpointerup=endDrag;cv.onpointercancel=endDrag;
 cv.onwheel=e=>{e.preventDefault();C.zoom=clamp(C.zoom*(e.deltaY>0?.93:1.07),.6,2.2);dirty=1};
 const line=(a,b)=>{cx.beginPath();cx.moveTo(a[0],a[1]);cx.lineTo(b[0],b[1]);cx.stroke()};
 function ring(x,y,z,r){cx.beginPath();for(let i=0;i<=40;i++){const q=P(x+Math.cos(i/40*TAU)*r,y,z+Math.sin(i/40*TAU)*r);i?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1])}}
@@ -447,7 +457,7 @@ function draw(){
  const a=P(-W*.4,H*.35,-L),b=P(W*.4,H*.8,-L);cx.strokeStyle='rgba(74,168,255,.7)';cx.strokeRect(Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.abs(b[0]-a[0]),Math.abs(b[1]-a[1]));
  const ly=.01,so=OBJS[SEL]||OBJS[0];cx.lineWidth=1;cx.strokeStyle='rgba(47,224,74,.35)';ring(lis[0],ly,lis[2],1.1);cx.stroke();
  for(let k=0;k<360;k+=15){const ar=k*Math.PI/180,sn=Math.sin(ar),cs=Math.cos(ar),r2=k%90?1.2:1.3;cx.strokeStyle=k%90?'rgba(47,224,74,.35)':'rgba(47,224,74,.95)';line(P(lis[0]+sn*1.1,ly,lis[2]-cs*1.1),P(lis[0]+sn*r2,ly,lis[2]-cs*r2))}
- if(so){cx.strokeStyle=so.col;cx.lineWidth=3;cx.beginPath();const a0=Math.min(0,so.az),a1=Math.max(0,so.az);for(let k=a0;k<=a1;k+=3){const ar=k*Math.PI/180,q=P(lis[0]+Math.sin(ar)*1.1,ly,lis[2]-Math.cos(ar)*1.1);k===a0?cx.moveTo(q[0],q[1]):cx.lineTo(q[0],q[1])}cx.stroke()}
+ if(so){cx.strokeStyle=so.col;cx.lineWidth=3;cx.beginPath();const sa=so.b?S.bedAzimuth:so.az,a0=Math.min(0,sa),a1=Math.max(0,sa);for(let k=a0;k<=a1;k+=3){const ar=k*Math.PI/180,q=P(lis[0]+Math.sin(ar)*1.1,ly,lis[2]-Math.cos(ar)*1.1);k===a0?cx.moveTo(q[0],q[1]):cx.lineTo(q[0],q[1])}cx.stroke()}
  // the green bed (always green): 7.1.2 speaker positions around the listener
  if(ROLE==='master'){const R=Math.max(1.2,Math.min(W,L)*.72);for(const[n,az,el,idx]of BEDP){const d=dirv(az,el),p=P(lis[0]+d[0]*R,Math.min(H-.15,Math.max(.15,lis[1]+d[1]*R)),lis[2]+d[2]*R),lv=BED.v[idx],s=(7+4*lv)*p[2];
   cx.fillStyle='rgba(47,224,74,'+(.25+.6*Math.min(1,lv)).toFixed(2)+')';cx.strokeStyle='rgba(47,224,74,.9)';cx.lineWidth=1;cx.fillRect(p[0]-s/2,p[1]-s/2,s,s);cx.strokeRect(p[0]-s/2,p[1]-s/2,s,s)}}
@@ -461,16 +471,17 @@ function draw(){
   cx.setLineDash([2,3]);cx.lineWidth=1;cx.strokeStyle='rgba('+rg+','+(sel?.7:.35)+')';line(p,fl);if(sel)line(l,p);cx.setLineDash([]);
   cx.strokeStyle='rgba('+rg+','+(sel?.8:.45)+')';cx.lineWidth=1.5;ring(o.pos[0],0,o.pos[2],.3);cx.stroke();
   if(o.ch===2)figure8(o,sel,rg,lis);
-  else{const sp=spr(o.col,S.byp);if(sp){const k=(sel?40:32)*p[2]/120;cx.globalAlpha=.6+.4*o.lv;cx.drawImage(sp,p[0]-128*k,p[1]-128*k,256*k,256*k);cx.globalAlpha=1}}
-  if(ROLE==='master'){cx.font=(sel?'bold ':'')+'11px sans-serif';cx.textAlign='center';cx.fillStyle=sel?'#fff':'rgba('+rg+',.95)';cx.fillText(o.name.length>16?o.name.slice(0,15)+'\u2026':o.name,p[0],p[1]-(o.ch===2?30:24)*p[2]-6)}}}
+  else{const sp=spr(o.col,S.byp);if(sp){const k=(o.b?17:sel?40:32)*p[2]/120;cx.globalAlpha=.6+.4*o.lv;cx.drawImage(sp,p[0]-128*k,p[1]-128*k,256*k,256*k);cx.globalAlpha=1}}
+  if(ROLE==='master'||o.b){cx.font=(sel?'bold ':'')+'11px sans-serif';cx.textAlign='center';cx.fillStyle=sel?'#fff':'rgba('+rg+',.95)';cx.fillText(o.name.length>16?o.name.slice(0,15)+'\u2026':o.name,p[0],p[1]-(o.b?13:o.ch===2?30:24)*p[2]-6)}}}
 // ---- main loop (draws only when something changes; meters capped at ~30 Hz)
 let last=performance.now(),lastDraw=0,lastMeter=0,lastList=0;
 function frame(now){requestAnimationFrame(frame);if(document.hidden)return;
  const dt=Math.min(.1,(now-last)/1000);last=now;ts+=dt;
- if(S.orb&&ROLE==='panner')knobSet('azimuth',S.azimuth+dt*40,true);
+ if(S.orb&&ROLE==='panner')knobSet(ak(),S[ak()]+dt*40,true);
  const mv=C.last||Math.abs(C.ty-C.yaw)>1e-3||Math.abs(C.tp-C.pitch)>1e-3;
  if(Math.abs(C.ty-C.yaw)>1e-3||Math.abs(C.tp-C.pitch)>1e-3){C.yaw+=(C.ty-C.yaw)*.12;C.pitch+=(C.tp-C.pitch)*.12;dirty=1}
- if(ROLE==='panner'&&OBJS[0]){const o=OBJS[0];o.az=S.azimuth;o.el=S.elevation;o.d=S.distance;if(!Bridge.on)o.lv=level}
+ if(bedOn())for(const o of OBJS){o.az=o.b[0]+S.bedAzimuth;o.el=clamp(o.b[1]+(S.bedUp?S.bedElevation:0),-90,90);o.d=S.bedDistance;if(!Bridge.on)o.lv=level}
+ else if(ROLE==='panner'&&OBJS[0]){const o=OBJS[0];o.az=S.azimuth;o.el=S.elevation;o.d=S.distance;if(!Bridge.on)o.lv=level}
  else if(ROLE==='master'&&!Bridge.on)simObjs(ts);
  let anim=false;
  for(const o of OBJS){placeObj(o);const p=o.pp;if(!p||Math.abs(p[0]-o.pos[0])+Math.abs(p[1]-o.pos[1])+Math.abs(p[2]-o.pos[2])>1e-3){o.pp=o.pos.slice();dirty=1}
