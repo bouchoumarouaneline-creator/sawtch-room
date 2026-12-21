@@ -66,6 +66,7 @@ sawtch::MasterInfo SawtchMasterProcessor::currentInfo() const
 
 void SawtchMasterProcessor::prepareToPlay (double sampleRate, int)
 {
+    sawtchlic::License::get().reloadIfInvalid();
     sampleRateHz = sampleRate;
     eq.prepare (sampleRate);
     xfLen = juce::jmax (1, (int) std::lround (sampleRate * 0.00025));   // ~0.25 ms (difference de trajet inter-aurale)
@@ -140,6 +141,8 @@ void SawtchMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
     if (n <= 0 || buffer.getNumChannels() < 2)
+        return;
+    if (! sawtchlic::License::get().isValid())   // pas de licence : le son passe tel quel
         return;
 
     {
