@@ -250,7 +250,7 @@ const Bridge={on:false,sl:{},tg:{},cb:{},
   const cb=(n,fn)=>{const s=this.cb[n],f=()=>fn(s.getChoiceIndex());s.valueChangedEvent.addListener(f);f()};
   cb('outputMode',i=>setSeg('out',i?'ste':'bin',v=>S.out=v));cb('monitorMode',i=>setSeg('mode',i?'prt':'mon',v=>{S.prt=v==='prt';hp()}));cb('crossfeed',i=>setSeg('xf',String(i),v=>{}));
   const B=window.__JUCE__.backend;
-  B.addEventListener('meters',e=>M.feed(e));B.addEventListener('objects',e=>setObjs(e));B.addEventListener('track',e=>setTrack(e.n,e.c,e.h));B.addEventListener('master',e=>setMaster(e));B.addEventListener('headphones',e=>setHeadphones(e));fillHP();hp();
+  B.addEventListener('meters',e=>M.feed(e));B.addEventListener('objects',e=>setObjs(e));B.addEventListener('track',e=>setTrack(e.n,e.c,e.h,e.f));B.addEventListener('master',e=>setMaster(e));B.addEventListener('headphones',e=>setHeadphones(e));fillHP();hp();
  }catch(e){this.on=false;OBJS.length=0;const m=String(e&&e.message||e);console.log('SAWTCH bridge error: '+m);banner('Bridge error: '+m);const c=document.getElementById('cnt');if(c)c.textContent='Bridge error: '+m;}},
  begin(k){if(this.on&&this.sl[k])this.sl[k].sliderDragStarted()},
  end(k){if(this.on&&this.sl[k])this.sl[k].sliderDragEnded()},
@@ -350,9 +350,10 @@ function updList(){for(const o of OBJS){if(!o.row)continue;const s=Math.round(o.
  const v=Math.round(o.lv*50)/50;if(v!==o.row.v){o.row.v=v;o.row.u.style.transform='scaleX('+v+')'}}
  const so=OBJS[SEL];if(so){$('lx').textContent=so.pos[0].toFixed(1)+' m';$('ly').textContent=so.pos[1].toFixed(1)+' m';$('lz').textContent=so.pos[2].toFixed(1)+' m';$('lm').textContent=Math.round(so.m)+'%'}}
 // ---- track badge (Panner)
-function setTrack(name,col,ch){S.trkName=name||'Track';S.trkCol=col||LIME;S.trkCh=ch===2?2:1;
+const trkLabel=()=>(S.trkFmt||'').replace('Stereo',t('st')).replace('Mono',t('mono')).replace('>','\u2192')||t(S.trkCh===2?'st':'mono');
+function setTrack(name,col,ch,fmt){S.trkFmt=fmt||'';S.trkName=name||'Track';S.trkCol=col||LIME;S.trkCh=ch===2?2:1;
  $('tn').textContent=S.trkName;$('tn').style.color=S.trkCol;$('tic').innerHTML=icon(S.trkCh,S.trkCol).replace('viewBox="0 0 22 14"','viewBox="0 0 22 14" width="30" height="18"').replace(/^<svg[^>]*>/,'').replace(/<\/svg>$/,'');
- $('tic').setAttribute('viewBox','0 0 22 14'); $('tt').textContent=t(S.trkCh===2?'st':'mono');if(LEDS.length)bedTitles();
+ $('tic').setAttribute('viewBox','0 0 22 14'); $('tt').textContent=trkLabel();if(LEDS.length)bedTitles();
  const o=OBJS[0];if(ROLE==='panner'&&o){o.name=S.trkName;o.col=S.trkCol;o.rgb=hexRgb(S.trkCol);o.ch=S.trkCh}dirty=1}
 function setMaster(e){if(!e||ROLE!=='panner')return;S.linked=!!e.p;$('lnk').classList.toggle('hide',!S.linked);$('k2').classList.toggle('off',S.linked);$('pre').classList.toggle('off',S.linked);
  if(S.linked){const f=(k,v)=>{if(typeof v==='number'&&isFinite(v))knobSet(k,v,false)};f('width',e.w);f('length',e.l);f('height',e.h);f('absorption',e.a)}}
@@ -394,7 +395,7 @@ function hp(){$('corr').classList.toggle('off',S.prt);const nm=Bridge.on?(HP.idx
 function fillPre(){const s=$('pre');s.textContent='';['studio','hall','large','custom'].forEach(k=>{const o=document.createElement('option');o.value=k;o.textContent=t(k);s.appendChild(o)});s.value=S.pre}
 $('pre').onchange=e=>{const k=e.target.value;S.pre=k;if(PRE[k])['width','length','height','absorption'].forEach((n,i)=>{Bridge.begin(n);knobSet(n,PRE[k][i],true);Bridge.end(n);S.pre=k;$('pre').value=k})};
 function tx(){document.querySelectorAll('[data-i]').forEach(e=>e.textContent=t(e.dataset.i));$('nm').placeholder=t('name');fillPre();hp();$('info').textContent=t(ROLE==='master'?'drag2':'drag');
- $('tt').textContent=t(S.trkCh===2?'st':'mono');const lo=$('objl');if(lo)lo.textContent=t('objl');for(const k in kn)paint(k);dirty=1}
+ $('tt').textContent=trkLabel();const lo=$('objl');if(lo)lo.textContent=t('objl');for(const k in kn)paint(k);dirty=1}
 function roomInfo(){const V=S.width*S.length*S.height,Sf=2*(S.width*S.length+S.width*S.height+S.length*S.height),rt=.161*V/(-Sf*Math.log(1-S.absorption)),mx=Math.max(S.width,S.length,S.height);
  RT=rt;$('rt').textContent=rt.toFixed(2)+' s';$('vo').textContent=V.toFixed(0)+' m³';$('fm').textContent=(343/(2*mx)).toFixed(1)+' Hz'}
 // ---- 3D view
