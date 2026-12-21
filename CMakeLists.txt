@@ -58,6 +58,7 @@ function(sawtch_add_plugin target product code source cats)
         Source/WebEditor.cpp
         Source/WebEditor.h
         Source/PluginCommon.h
+        Source/License.h
         Source/PannerCore.h
         Source/RoomCore.h
         Source/SpatialEngine.h
@@ -77,6 +78,7 @@ function(sawtch_add_plugin target product code source cats)
     target_link_libraries(${target}
         PRIVATE
             juce::juce_audio_utils
+            juce::juce_cryptography
             juce::juce_gui_extra
         PUBLIC
             juce::juce_recommended_config_flags
