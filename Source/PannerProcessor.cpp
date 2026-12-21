@@ -53,6 +53,7 @@ SawtchPannerProcessor::~SawtchPannerProcessor()
 {
     stopTimer();
     engine.stop();
+    releaseBedSlots();
     registry.release (slot, regId);
 }
 
@@ -84,6 +85,55 @@ void SawtchPannerProcessor::updateTrackProperties (const TrackProperties& proper
     if (! properties.colour.isTransparent())
         trackColour = properties.colour.getARGB() | 0xff000000u;
     registry.setName (slot, regId, trackName.toRawUTF8(), trackColour);
+    nameBedSlots();
+}
+
+void SawtchPannerProcessor::setupBedSlots (const juce::AudioChannelSet& set)
+{
+    releaseBedSlots();
+    bedSpk = sawtchlay::speakersFor (set);
+    const int n = juce::jmin (16, (int) bedSpk.size());
+    for (int i = 0; i < n; ++i)
+    {
+        bedLabel[i] = juce::AudioChannelSet::getAbbreviatedChannelTypeName (set.getTypeOfChannel (i));
+        bedSlot[i] = i == 0 ? slot : registry.acquire (regId + (std::uint64_t) i);
+    }
+    bedPublished = n;
+    nameBedSlots();
+}
+
+void SawtchPannerProcessor::releaseBedSlots()
+{
+    bedPublished = 0;
+    for (int i = 1; i < 16; ++i)
+        if (bedSlot[i] >= 0) { registry.release (bedSlot[i], regId + (std::uint64_t) i); bedSlot[i] = -1; }
+    bedSlot[0] = -1;
+}
+
+void SawtchPannerProcessor::nameBedSlots()
+{
+    for (int i = 0; i < bedPublished; ++i)
+    {
+        const juce::String nm = (trackName + " " + bedLabel[i]).substring (0, 30);
+        registry.setName (bedSlot[i], i == 0 ? regId : regId + (std::uint64_t) i, nm.toRawUTF8(), trackColour);
+    }
+}
+
+// un objet par canal du bed, a la place du haut-parleur (tourne / monte avec les reglages BED)
+void SawtchPannerProcessor::publishBed()
+{
+    const bool binaural = getTotalNumOutputChannels() == 2;
+    bool hasTop = false;
+    for (int i = 0; i < bedPublished; ++i) hasTop = hasTop || bedSpk[(size_t) i].el > 30.0f;
+    const float rot = pBedAz->load(), lift = (binaural || hasTop) ? pBedEl->load() : 0.0f, dist = pBedDist->load();
+    const float mix = pBedMix->load();
+    for (int i = 0; i < bedPublished; ++i)
+    {
+        const auto& d = bedSpk[(size_t) i];
+        const float az = d.lfe ? 0.0f : juce::jlimit (-180.0f, 180.0f, -d.az + rot);   // interface : + = droite
+        const float el = d.lfe ? -30.0f : juce::jlimit (-90.0f, 90.0f, d.el + lift);
+        registry.publish (bedSlot[i], i == 0 ? regId : regId + (std::uint64_t) i, az, el, dist, bedLv[i], 0.0f, mix, 4u);
+    }
 }
 
 void SawtchPannerProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -139,6 +189,12 @@ void SawtchPannerProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
                            sampleRate, maxBlock, sawtch::SpatialEngine::kLatency);
         modeCopy.setSize (juce::jmax (getTotalNumInputChannels(), getTotalNumOutputChannels()), maxBlock);
         bedRunning = fixedBedIdle = false;
+        setupBedSlots (getChannelLayoutOfBus (true, 0));
+    }
+    else if (bedPublished > 0)
+    {
+        releaseBedSlots();
+        nameBedSlots();
     }
     modeMix.reset (sampleRate, 0.03);
     modeMix.setCurrentAndTargetValue (bedModeOn() ? 1.0f : 0.0f);
@@ -188,7 +244,17 @@ void SawtchPannerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             return;
         }
         if (hasBedInput())
+        {
+            const float dec = std::exp (-(float) n / (float) (sampleRateHz * 0.3));   // niveau de chaque canal du bed (affiche dans 8D ROOM)
+            for (int ch = 0; ch < juce::jmin (16, numIn); ++ch)
+            {
+                const float* x = buffer.getReadPointer (ch);
+                double s = 0.0;
+                for (int i = 0; i < n; ++i) s += (double) x[i] * x[i];
+                bedLv[ch] = juce::jmax (sawtchui::toMeter ((float) std::sqrt (s / juce::jmax (1, n))), bedLv[ch] * dec);
+            }
             processModes (buffer);
+        }
         else
             processSpeakers (buffer);
         finishMeters (n);
@@ -526,6 +592,7 @@ void SawtchPannerProcessor::publishNow (float level, float roomLevel)
         return;
     }
     const bool bed = bedModeOn();
+    if (bed && bedPublished > 0) { publishBed(); return; }
     registry.publish (slot, regId, (bed ? pBedAz : pAz)->load(), (bed ? pBedEl : pEl)->load(), (bed ? pBedDist : pDist)->load(),
                       level, roomLevel, (bed ? pBedMix : pMix)->load(), flags);
 }
@@ -535,9 +602,13 @@ void SawtchPannerProcessor::timerCallback()
 {
     const bool audioAlive = sawtch::Registry::nowMs() - lastAudioMs.load (std::memory_order_relaxed) < 400;
     if (audioAlive)
+    {
         registry.touch (slot, regId);
+        for (int i = 1; i < bedPublished; ++i) registry.touch (bedSlot[i], regId + (std::uint64_t) i);
+    }
     else
     {
+        for (int i = 0; i < 16; ++i) bedLv[i] = 0.0f;
         sIn = sRoom = 0.0f;
         inMeter.store (0.0f);
         roomMeter.store (0.0f);
