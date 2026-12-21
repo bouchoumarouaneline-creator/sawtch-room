@@ -149,9 +149,20 @@ body[data-role=panner] .trk b{flex:1 1 auto;max-width:none}
 .trk b{display:block;min-width:0;flex:0 1 auto;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .trk span{flex:none}
 html,body{overflow-x:hidden}
+/* ---- licence overlay (plugin only, shown when no valid key) ---- */
+.lic{position:fixed;inset:0;z-index:9999;background:rgba(7,9,13,.97);display:flex;align-items:center;justify-content:center;padding:18px}
+.lic.hide{display:none}
+.lic .lbox{width:100%;max-width:360px;text-align:center;font-family:inherit;color:#e8edf5}
+.lic h2{margin:0 0 6px;font-size:18px;letter-spacing:.14em}
+.lic p{margin:0 0 12px;font-size:12px;opacity:.75;line-height:1.5}
+.lic textarea{width:100%;box-sizing:border-box;height:96px;resize:none;background:#10141b;color:#e8edf5;border:1px solid #2b3442;border-radius:8px;padding:8px;font:11px/1.35 ui-monospace,Menlo,monospace;word-break:break-all}
+.lic button{margin-top:10px;width:100%;padding:10px;border:0;border-radius:8px;background:var(--hot,#35d08a);color:#04110a;font-weight:700;letter-spacing:.08em;cursor:pointer}
+.lic #lmsg{min-height:18px;margin-top:8px;font-size:12px;color:#ffb36b}
+.lic small{display:block;margin-top:10px;font-size:11px;opacity:.55}
 </style>
 </head>
 <body data-role="master">
+<div id="lic" class="lic hide"><div class="lbox"><h2>SAWTCH ROOM</h2><p>This plugin is free but needs a licence key.<br>Paste your key below, then press Activate.</p><textarea id="lkey" spellcheck="false" placeholder="SAWTCH1.xxxx..."></textarea><button id="lgo">ACTIVATE</button><div id="lmsg"></div><small>Get your free key: m.bouchou@marouanebouchou.com</small></div></div>
 <div class="win">
  <header class="bar">
   <div class="z"><div class="brand"><img class="lg" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAARoAAADhCAYAAAAXkXrUAAAFcUlEQVR42u3b3W0TURCG4QlKAZSQDkIJLoEOgA4oKXRACaGDpJN0YG4IikD5wey3PnPO8974wmtbmtU+8qy0F8fjsdSqj1X13RjUqQvQtOqmqq6q6mAU6tQ7I2iFzCdjULPeV9UVaCAjJZG5raoDaCAjJZG59o8GMlIamapyjwYyUhgZ0EBGiiMDGshIcWRAAxkpjgxoICPFkQENZKQ4MqCBjBRHBjSQkeLIgAYyUhwZ0EBGiiMDGshIcWRAAxkpjgxoICPFkQENZKQ4MqCBjBRHBjSQkeLIgAYyUhwZ0EBGiiMDGshIcWRAAxkpjgxoICPFkQENZASZODKggYwgc73Hj4EGMoIMaCAj9UYGNJARZEADGak/MqCBjCADGshI/ZEBDWQEGdBARuqPDGggI8iABjJSf2RAAxlBBjSQkfojAxrICDKggYzUHxnQQEaQAQ1kpP7IgAYyggxoICP1R2ZlaCAjyIAGMtIsyKwIDWQEGdBMh8w314hWR2YlaM6FzGfXiVZHZhVoICPIvL0voIGMIJNG5gY0kBFk2iEzMzSQEWQGQWZWaCAjyAyEzIzQQEaQGQyZ2aCBjCAzIDIzQQMZQWZQZGaBBjKCzMDIzAANZASZwZHpDg1kBJkGyHSGBjKCTBNkukIDGUGmETIdoYGMINMMmW7QQEaQaYhMJ2ggI8g0RaYLNJARZBoj0wEayAgyzZEZHRrICDITIDMyNJARZCZBZlRoICPITITMiNBARpCZDJnRoIGMIDMhMiNBAxlBZlJkRoEGMoLMxMiMAA1kBJnJkTk3NJARZBZA5pzQQEaQWQSZc0EDGUFmIWTOAQ1kBJnFkNkbGsgIMgsisyc0kBFkFkVmL2ggI8gsjMwe0EBGkFkcmTQ0kBFkIBOFBjKCDGR+zzUBDWQEGcg87cPW0EBGkIFMdHWCjCADmSg0kBFkIBOFBjKCDGSi0EBGkIFMFBrICDKQiUIDGUEGMlFoICPIQCYKDWQEGchEoYGMIAOZKDSQEWQgE4UGMoIMZKLQQEaQgUwUGsgIMpCJQgMZQQYyUWggI8hAJgoNZAQZyEShgYwgA5koNJARZCATheYrZAQZyKShuamqe8gIMpBJQvNQVYedsIGMILMoNLUTNpARZBaHJo0NZAQZ0ESxgYwgA5q/2hIbyAgyevZZpy2wgYwgo6qqunzhvUdsTjnRkBFk+vZj4++7u3zlgFOwgYwg07vDXqvTqWsUZAQZnQTNW7GBjCCj/4LmNWwgI8hoE2iewwYygoxe7PKEzzxic1tVd5ARZJSA5ik2D0YoyGjr1elPbCTIKAqNBBmBRpCBDGgEGciARoKMQCPIQAY0EmQEGkFGoBFkIAMaCTICjSAj0AgykAGNBBmBRpCBDGgEGcgINIKMQCPIQAY0ggxkBBpBRqARZCADGgkyAo0gI9AIMpARaAQZgUaQEWgEGcgINIKMQCPIQAY0ggxkBBpBRqARZCAj0AgyAo0gI9AIMpARaAQZgUaQEWgEGcgINIKMQCPIQEaggQxkBBpBRqARZCAj0EAGMgKNICPQCDKQEWgEGYFGkJFAAxnICDSCjEAjyEBG/9zF8Xg0hWxbD/j+1ytkBBrFoDlHkJHVSZARaAQZgUaCjEAjyAg0gowEGkFGoBFkBBpBRgKNICPQCDICjRFARgKNICPQCDISaAQZgUaQEWgEGQk0goxAI8hIoIGMBBpBRqARZCTQQEYCjSAj0AgyEmgEGYFGkJFAAxkJNIKMQCPISKCBjAQaQUagEWQk0EBGAo0gI4EGMhJoICOBRpCRQAMZCTSCjEAjyEiggYwEGkFGAg1kJNBARgKNICOBBjISaCAjgUaQkUADGalPPwEP5D7hNzqhLgAAAABJRU5ErkJggg=="><span id="bt"></span></div></div>
@@ -216,13 +227,17 @@ async function refreshPre(sel){const s=$('upsel');if(!Bridge.pl)return;let l=[];
 $('upsel').onchange=async e=>{const n=e.target.value;if(n&&Bridge.pd){try{await Bridge.pd(n)}catch(_){}}};
 $('upadd').onclick=()=>{const i=$('upname');if(i.classList.contains('hide')){i.classList.remove('hide');$('upsel').classList.add('hide');$('upadd').textContent='\u2715';i.value='';i.focus()}else{i.classList.add('hide');$('upsel').classList.remove('hide');$('upadd').textContent='+ Save'}};
 $('upname').onkeydown=async e=>{if(e.key==='Escape'){$('upadd').click();return}if(e.key!=='Enter')return;const n=e.target.value.trim();if(!n||!Bridge.ps)return;let ok=false;try{ok=await Bridge.ps(n)}catch(_){}$('upadd').click();if(ok)refreshPre(n.replace(/[^\w .-]/g,''))};
+async function licPoll(){try{const r=String(await Bridge.ls());$('lic').classList.toggle('hide',r.charAt(0)==='1')}catch(_){}setTimeout(licPoll,3000)}
+$('lgo').onclick=async()=>{const k=$('lkey').value.trim();if(!k||!Bridge.la)return;$('lmsg').textContent='...';let r='err|bridge';try{r=String(await Bridge.la(k))}catch(_){}const i=r.indexOf('|'),a=r.slice(0,i),b=r.slice(i+1);if(a==='ok'){$('lmsg').textContent='';$('lic').classList.add('hide')}else $('lmsg').textContent=b||'Invalid licence key'};
 const Bridge={on:false,sl:{},tg:{},cb:{},
  async init(){try{
   for(let i=0;i<50&&!window.__JUCE__;i++)await new Promise(r=>setTimeout(r,100));
   if(!window.__JUCE__){if(location.protocol==='juce:')banner('No __JUCE__ object (native bridge missing)');return}
   const J=await import('./juce/index.js');
   const idt=window.__JUCE__.initialisationData,rr=idt&&idt.role;
-  this.on=true;document.body.classList.add('plugin');try{const nf=n=>J.getNativeFunction(n);this.pl=nf('presetList');this.ps=nf('presetSave');this.pd=nf('presetLoad');$('upz').classList.add('on');refreshPre('')}catch(_){}$('sig').classList.add('hide');
+  this.on=true;document.body.classList.add('plugin');try{const nf=n=>J.getNativeFunction(n);this.pl=nf('presetList');this.ps=nf('presetSave');this.pd=nf('presetLoad');$('upz').classList.add('on');refreshPre('')}catch(_){}
+  try{Bridge.ls=J.getNativeFunction('licenseStatus');Bridge.la=J.getNativeFunction('licenseActivate');licPoll()}catch(_){}
+  $('sig').classList.add('hide');
   setRole((Array.isArray(rr)?rr[0]:rr)==='panner'?'panner':'master');
   for(const k in PRM)this.sl[k]=J.getSliderState(k);
   if(ROLE==='master'){const hs=J.getSliderState('hpIndex');this.hs=hs;hs.valueChangedEvent.addListener(()=>{HP.idx=Math.round(hs.getNormalisedValue()*63);fillHP()})}
