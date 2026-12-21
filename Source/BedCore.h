@@ -209,6 +209,12 @@ public:
         for (auto& p : panners) p.reset();
     }
 
+    // deplace un haut-parleur virtuel (lisse par le panneur) ; sans effet sur le LFE
+    void setDirection (int channel, float az, float el, float dist)
+    {
+        if (! spks[(size_t) channel].lfe) panners[(size_t) channel].setTarget (az, el, dist);
+    }
+
     // in[canal][i] ; sortie stereo
     void process (const float* const* in, float* outL, float* outR, int n)
     {

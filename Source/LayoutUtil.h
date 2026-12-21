@@ -9,48 +9,59 @@
 namespace sawtchlay
 {
 
-// vrai pour un bed/layout haut-parleurs gere : 5.1, 7.1, 7.0.2, 7.1.2, 7.0.4, 7.1.4 (pas d'ambisonique, pas de canaux "discrets")
-inline bool isBed (const juce::AudioChannelSet& s)
-{
-    const int n = s.size();
-    return (n == 6 || (n >= 8 && n <= 12)) && s.getAmbisonicOrder() < 0 && ! s.isDiscreteLayout();
-}
-
-// angle de chaque canal (convention SOFA : + = gauche). Type inconnu -> position du layout standard de meme taille.
-inline std::vector<sawtch::SpeakerDef> speakersFor (const juce::AudioChannelSet& s)
+// direction de chaque type de canal (convention SOFA : + = gauche) ; faux si le type n'a pas de place connue
+inline bool speakerFor (juce::AudioChannelSet::ChannelType type, sawtch::SpeakerDef& d)
 {
     using CT = juce::AudioChannelSet;
-    std::vector<sawtch::SpeakerDef> v;
-    const auto fallback = sawtch::presetLayout (s.size());
-    for (int i = 0; i < s.size(); ++i)
+    switch (type)
     {
-        sawtch::SpeakerDef d;
-        bool known = true;
-        switch (s.getTypeOfChannel (i))
-        {
-            case CT::left:               d = { 30, 0, false }; break;
-            case CT::right:              d = { -30, 0, false }; break;
-            case CT::centre:             d = { 0, 0, false }; break;
-            case CT::LFE:
-            case CT::LFE2:               d = { 0, 0, true }; break;
-            case CT::leftSurround:       d = { 110, 0, false }; break;
-            case CT::rightSurround:      d = { -110, 0, false }; break;
-            case CT::leftSurroundSide:   d = { 90, 0, false }; break;
-            case CT::rightSurroundSide:  d = { -90, 0, false }; break;
-            case CT::leftSurroundRear:   d = { 135, 0, false }; break;
-            case CT::rightSurroundRear:  d = { -135, 0, false }; break;
-            case CT::topFrontLeft:       d = { 45, 45, false }; break;
-            case CT::topFrontRight:      d = { -45, 45, false }; break;
-            case CT::topRearLeft:        d = { 135, 45, false }; break;
-            case CT::topRearRight:       d = { -135, 45, false }; break;
-            case CT::topSideLeft:        d = { 90, 45, false }; break;
-            case CT::topSideRight:       d = { -90, 45, false }; break;
-            default: known = false; break;
-        }
-        if (! known)
-            d = ((size_t) i < fallback.size()) ? fallback[(size_t) i] : sawtch::SpeakerDef {};
-        v.push_back (d);
+        case CT::left:               d = { 30, 0, false }; return true;
+        case CT::right:              d = { -30, 0, false }; return true;
+        case CT::centre:             d = { 0, 0, false }; return true;
+        case CT::LFE:
+        case CT::LFE2:               d = { 0, 0, true }; return true;
+        case CT::leftCentre:         d = { 15, 0, false }; return true;
+        case CT::rightCentre:        d = { -15, 0, false }; return true;
+        case CT::wideLeft:           d = { 60, 0, false }; return true;
+        case CT::wideRight:          d = { -60, 0, false }; return true;
+        case CT::leftSurround:       d = { 110, 0, false }; return true;
+        case CT::rightSurround:      d = { -110, 0, false }; return true;
+        case CT::leftSurroundSide:   d = { 90, 0, false }; return true;
+        case CT::rightSurroundSide:  d = { -90, 0, false }; return true;
+        case CT::leftSurroundRear:   d = { 135, 0, false }; return true;
+        case CT::rightSurroundRear:  d = { -135, 0, false }; return true;
+        case CT::centreSurround:     d = { 180, 0, false }; return true;
+        case CT::topFrontLeft:       d = { 45, 45, false }; return true;
+        case CT::topFrontCentre:     d = { 0, 45, false }; return true;
+        case CT::topFrontRight:      d = { -45, 45, false }; return true;
+        case CT::topSideLeft:        d = { 90, 45, false }; return true;
+        case CT::topMiddle:          d = { 0, 90, false }; return true;
+        case CT::topSideRight:       d = { -90, 45, false }; return true;
+        case CT::topRearLeft:        d = { 135, 45, false }; return true;
+        case CT::topRearCentre:      d = { 180, 45, false }; return true;
+        case CT::topRearRight:       d = { -135, 45, false }; return true;
+        default: return false;
     }
+}
+
+// vrai pour tout format haut-parleurs de 3 a 16 canaux : LCR, quadri, 5.0, 5.1, 7.1.4, 9.1.6...
+// (pas d'ambisonique ni de canaux "discrets" : leurs canaux ne sont pas des haut-parleurs)
+inline bool isBed (const juce::AudioChannelSet& s)
+{
+    if (s.size() < 3 || s.size() > 16 || s.getAmbisonicOrder() >= 0 || s.isDiscreteLayout())
+        return false;
+    sawtch::SpeakerDef d;
+    for (int i = 0; i < s.size(); ++i)
+        if (! speakerFor (s.getTypeOfChannel (i), d))
+            return false;
+    return true;
+}
+
+inline std::vector<sawtch::SpeakerDef> speakersFor (const juce::AudioChannelSet& s)
+{
+    std::vector<sawtch::SpeakerDef> v ((size_t) s.size());
+    for (int i = 0; i < s.size(); ++i)
+        speakerFor (s.getTypeOfChannel (i), v[(size_t) i]);
     return v;
 }
 

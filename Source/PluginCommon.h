@@ -30,13 +30,22 @@ inline constexpr ParamDef kRoomParams[4] = {
     { "absorption", "Absorption", 0.05f, 0.9f, 0.22f, "" },
 };
 
-inline void addFloatParams (juce::AudioProcessorValueTreeState::ParameterLayout& layout, const ParamDef* defs, int count)
+// mode BED du Panner : tout le bed tourne/monte/s'eloigne. Valeurs par defaut neutres (le bed passe tel quel)
+inline constexpr ParamDef kBedParams[4] = {
+    { "bedAzimuth", "Bed Azimuth", -180.0f, 180.0f, 0.0f, "deg" },
+    { "bedElevation", "Bed Elevation", -30.0f, 90.0f, 0.0f, "deg" },
+    { "bedDistance", "Bed Distance", 0.5f, 12.0f, 1.0f, "m" },
+    { "bedRoomMix", "Bed Room Mix", 0.0f, 100.0f, 0.0f, "%" },
+};
+
+// version : 1 pour les parametres d'origine ; plus grand pour ceux ajoutes ensuite (ordre stable en Audio Unit)
+inline void addFloatParams (juce::AudioProcessorValueTreeState::ParameterLayout& layout, const ParamDef* defs, int count, int version = 1)
 {
     for (int i = 0; i < count; ++i)
     {
         const auto& d = defs[i];
         layout.add (std::make_unique<juce::AudioParameterFloat> (
-            juce::ParameterID { d.id, 1 }, d.name, juce::NormalisableRange<float> (d.mn, d.mx, 0.01f), d.def,
+            juce::ParameterID { d.id, version }, d.name, juce::NormalisableRange<float> (d.mn, d.mx, 0.01f), d.def,
             juce::AudioParameterFloatAttributes().withLabel (d.unit)));
     }
 }

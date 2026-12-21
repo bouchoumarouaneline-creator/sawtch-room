@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "BedCore.h"
+#include "BedMotion.h"
 #include "LayoutUtil.h"
 #include "PluginCommon.h"
 #include "SharedRegistry.h"
@@ -67,6 +68,11 @@ private:
     std::atomic<float>* pHeight = nullptr;
     std::atomic<float>* pAbs = nullptr;
     std::atomic<float>* pBypass = nullptr;
+    std::atomic<float>* pBedMode = nullptr;
+    std::atomic<float>* pBedAz = nullptr;
+    std::atomic<float>* pBedEl = nullptr;
+    std::atomic<float>* pBedDist = nullptr;
+    std::atomic<float>* pBedMix = nullptr;
 
     sawtch::HrtfSet hrtfBase, hrtfHost;
     sawtch::SpatialEngine engine;
@@ -76,6 +82,20 @@ private:
     // multicanal : objet -> haut-parleurs (VBAP) quand la piste est 5.1/7.1/7.1.4 ;
     // bed en entree et sortie stereo : L/R = l'objet (binaural), les autres canaux = haut-parleurs virtuels fixes
     void processSpeakers (juce::AudioBuffer<float>& buffer);
+    void processBinaural (juce::AudioBuffer<float>& buffer, bool withBed);
+
+    // mode BED (seulement si l'entree est un bed) : tout le bed bouge, voir BedMotion.h.
+    // L'objet continue de tourner en silence : le retour au mode OBJECT est un simple fondu.
+    bool hasBedInput() const { return getTotalNumInputChannels() > 2; }
+    bool bedModeOn() const { return hasBedInput() && pBedMode->load() > 0.5f; }
+    void processModes (juce::AudioBuffer<float>& buffer);
+    void processBedMode (juce::AudioBuffer<float>& buffer);
+    void finishMeters (int numSamples);
+    sawtch::BedMotion bedMotion;
+    juce::SmoothedValue<float> modeMix;   // 0 = OBJECT .. 1 = BED
+    juce::AudioBuffer<float> modeCopy;
+    bool bedRunning = false, fixedBedIdle = false;
+    struct { double in = 0, left = 0, right = 0, room = 0; } sums;
     sawtch::SpatialEngine::RoomSpec currentRoom (const sawtch::MasterInfo& master) const;
     sawtch::SpeakerRoom speakerRoom;
     sawtch::Delay bedDelayL, bedDelayR;
