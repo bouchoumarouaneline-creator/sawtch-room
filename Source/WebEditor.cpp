@@ -3,6 +3,7 @@
 #ifdef SAWTCH_HAS_WEBUI
 
 #include <UIData.h>
+#include "License.h"
 #include <cstring>
 
 namespace
@@ -36,6 +37,18 @@ SawtchWebEditor::SawtchWebEditor (juce::AudioProcessor& p, juce::AudioProcessorV
                        .withInitialisationData ("role", role)
                        .withResourceProvider ([this] (const juce::String& url) { return getResource (url); },
                                               std::optional<juce::String> (juce::String ("*")))  // ACAO: needed for import() of juce/index.js in WKWebView
+        .withNativeFunction ("licenseStatus", [] (const juce::Array<juce::var>&, juce::WebBrowserComponent::NativeFunctionCompletion done)
+        {
+            auto& lic = sawtchlic::License::get();
+            lic.reloadIfInvalid();
+            done (juce::var (lic.isValid() ? ("1|" + lic.email()) : juce::String ("0|")));
+        })
+        .withNativeFunction ("licenseActivate", [] (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion done)
+        {
+            juce::String msg;
+            const bool ok = sawtchlic::License::get().activate (args.isEmpty() ? juce::String() : args[0].toString(), msg);
+            done (juce::var ((ok ? "ok|" : "err|") + msg));
+        })
         .withNativeFunction ("presetList", [role] (const juce::Array<juce::var>&, juce::WebBrowserComponent::NativeFunctionCompletion done)
         {
             juce::Array<juce::var> names;
