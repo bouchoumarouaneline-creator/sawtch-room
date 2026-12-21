@@ -1,0 +1,250 @@
+// SAWTCH ROOM - multicanal (C++17 pur, sans JUCE)
+//
+//   VbapRenderer : un objet (azimut, elevation) -> gains sur les haut-parleurs d'un layout (5.1, 7.1, 7.1.4...)
+//   BedBinaural  : N canaux d'un "bed" (7.1.4...) -> stereo binaural, chaque canal = un haut-parleur virtuel (HRTF)
+//
+//  Convention d'angles = celle du HrtfSet (SOFA) : azimut +90 = gauche, 0 = devant ; elevation +90 = au-dessus.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+#include "PannerCore.h"
+
+namespace sawtch
+{
+
+struct SpeakerDef
+{
+    float az = 0.0f;
+    float el = 0.0f;
+    bool lfe = false;
+};
+
+// Layouts standard, dans l'ordre des canaux de JUCE / VST3 (L R C LFE Ls Rs ... puis hauteurs)
+inline std::vector<SpeakerDef> presetLayout (int channels)
+{
+    const SpeakerDef L { 30, 0, false }, R { -30, 0, false }, C { 0, 0, false }, LFE { 0, 0, true };
+    switch (channels)
+    {
+        case 2: return { L, R };
+        case 3: return { L, R, C };
+        case 6:  // 5.1 : L R C LFE Ls Rs
+            return { L, R, C, LFE, { 110, 0, false }, { -110, 0, false } };
+        case 8:  // 7.1 : L R C LFE Lss Rss Lsr Rsr
+            return { L, R, C, LFE, { 90, 0, false }, { -90, 0, false }, { 135, 0, false }, { -135, 0, false } };
+        case 10:  // 7.1.2 : ... + Ltm Rtm
+            return { L, R, C, LFE, { 90, 0, false }, { -90, 0, false }, { 135, 0, false }, { -135, 0, false },
+                     { 90, 45, false }, { -90, 45, false } };
+        case 12:  // 7.1.4 : ... + Tfl Tfr Trl Trr
+            return { L, R, C, LFE, { 90, 0, false }, { -90, 0, false }, { 135, 0, false }, { -135, 0, false },
+                     { 45, 45, false }, { -45, 45, false }, { 135, 45, false }, { -135, 45, false } };
+        default: break;
+    }
+    return {};
+}
+
+// ----------------------------------------------------------------------------------------------
+// VBAP 3D (Pulkki) : on cherche le triplet de haut-parleurs qui entoure la direction demandee.
+// Deux haut-parleurs "imaginaires" (zenith, nadir) ferment la sphere si le layout n'a pas de hauteur ;
+// leur energie est redistribuee sur les vrais haut-parleurs.
+// ----------------------------------------------------------------------------------------------
+class VbapRenderer
+{
+public:
+    void setLayout (const std::vector<SpeakerDef>& spk)
+    {
+        spks = spk;
+        vecs.clear();
+        real.clear();
+        for (size_t i = 0; i < spks.size(); ++i)
+        {
+            if (spks[i].lfe) continue;
+            Vec v;
+            // micro-decalage d'elevation (0,03 deg x rang) : evite les quadrilateres coplanaires (ex. 4 haut-parleurs de hauteur),
+            // dont la triangulation serait ambigue
+            HrtfSet::unitVector (spks[i].az, spks[i].el + 0.03f * (float) ((i * 7) % 5), v.x, v.y, v.z);
+            vecs.push_back (v);
+            real.push_back ((int) i);
+        }
+        nReal = (int) vecs.size();
+        bool hasTop = false, hasBottom = false;
+        for (auto& s : spks)
+        {
+            if (s.lfe) continue;
+            hasTop = hasTop || s.el > 30.0f;
+            hasBottom = hasBottom || s.el < -30.0f;
+        }
+        if (! hasTop) vecs.push_back ({ 0.0f, 0.0f, 1.0f });
+        if (! hasBottom) vecs.push_back ({ 0.0f, 0.0f, -1.0f });
+
+        tris.clear();
+        const int n = (int) vecs.size();
+        for (int a = 0; a < n; ++a)
+            for (int b = a + 1; b < n; ++b)
+                for (int c = b + 1; c < n; ++c)
+                {
+                    Tri t;
+                    t.i[0] = a; t.i[1] = b; t.i[2] = c;
+                    const Vec &p = vecs[(size_t) a], &q = vecs[(size_t) b], &r = vecs[(size_t) c];
+                    // inverse de la matrice [p;q;r]
+                    const float det = p.x * (q.y * r.z - q.z * r.y) - p.y * (q.x * r.z - q.z * r.x) + p.z * (q.x * r.y - q.y * r.x);
+                    if (std::abs (det) < 1.0e-3f) continue;
+                    // seules les faces de l'enveloppe convexe sont valides (triangulation sans recouvrement)
+                    {
+                        const float ux = q.x - p.x, uy = q.y - p.y, uz = q.z - p.z, wx = r.x - p.x, wy = r.y - p.y, wz = r.z - p.z;
+                        const float nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+                        const float eps = 1.0e-6f;
+                        bool pos = false, neg = false;
+                        for (int k = 0; k < n; ++k)
+                        {
+                            if (k == a || k == b || k == c) continue;
+                            const float dk = nx * (vecs[(size_t) k].x - p.x) + ny * (vecs[(size_t) k].y - p.y) + nz * (vecs[(size_t) k].z - p.z);
+                            if (dk > eps) pos = true;
+                            if (dk < -eps) neg = true;
+                        }
+                        if (pos && neg) continue;
+                    }
+                    const float d = 1.0f / det;
+                    t.m[0] = (q.y * r.z - q.z * r.y) * d;  t.m[1] = (p.z * r.y - p.y * r.z) * d;  t.m[2] = (p.y * q.z - p.z * q.y) * d;
+                    t.m[3] = (q.z * r.x - q.x * r.z) * d;  t.m[4] = (p.x * r.z - p.z * r.x) * d;  t.m[5] = (p.z * q.x - p.x * q.z) * d;
+                    t.m[6] = (q.x * r.y - q.y * r.x) * d;  t.m[7] = (p.y * r.x - p.x * r.y) * d;  t.m[8] = (p.x * q.y - p.y * q.x) * d;
+                    tris.push_back (t);
+                }
+    }
+
+    int numChannels() const { return (int) spks.size(); }
+    const std::vector<SpeakerDef>& layout() const { return spks; }
+
+    // gains[numChannels()] (canal LFE = 0), puissance totale = 1
+    void gains (float azDeg, float elDeg, float* out) const
+    {
+        for (size_t i = 0; i < spks.size(); ++i) out[i] = 0.0f;
+        if (nReal == 0) return;
+        Vec s;
+        HrtfSet::unitVector (azDeg, elDeg, s.x, s.y, s.z);
+
+        float best = -1.0e9f, bestMax = -1.0e9f;
+        float bg[3] = { 0, 0, 0 };
+        int bi[3] = { 0, 0, 0 };
+        for (auto& t : tris)
+        {
+            // g = s * inverse([p;q;r])
+            const float g0 = s.x * t.m[0] + s.y * t.m[3] + s.z * t.m[6];
+            const float g1 = s.x * t.m[1] + s.y * t.m[4] + s.z * t.m[7];
+            const float g2 = s.x * t.m[2] + s.y * t.m[5] + s.z * t.m[8];
+            const float mn = std::min ({ g0, g1, g2 });
+            const float mx = std::max ({ g0, g1, g2 });
+            // egalite (direction sur une arete ou un haut-parleur) : on prefere le triplet le plus "concentre"
+            if (mn > best + 1.0e-4f || (mn > best - 1.0e-4f && mx > bestMax))
+            {
+                best = std::max (best, mn);
+                bestMax = mx;
+                bg[0] = g0; bg[1] = g1; bg[2] = g2;
+                bi[0] = t.i[0]; bi[1] = t.i[1]; bi[2] = t.i[2];
+            }
+        }
+        // on ne garde que les vrais haut-parleurs, puis on renormalise en puissance
+        float sum2 = 0.0f;
+        for (int k = 0; k < 3; ++k)
+        {
+            if (bi[k] >= nReal) continue;  // imaginaire
+            const float g = std::max (0.0f, bg[k]);
+            out[real[(size_t) bi[k]]] = g;
+            sum2 += g * g;
+        }
+        if (sum2 < 1.0e-12f)  // cas degenere : haut-parleur le plus proche
+        {
+            int bestK = 0;
+            float bestDot = -2.0f;
+            for (int k = 0; k < nReal; ++k)
+            {
+                const float d = s.x * vecs[(size_t) k].x + s.y * vecs[(size_t) k].y + s.z * vecs[(size_t) k].z;
+                if (d > bestDot) { bestDot = d; bestK = k; }
+            }
+            out[real[(size_t) bestK]] = 1.0f;
+            return;
+        }
+        const float norm = 1.0f / std::sqrt (sum2);
+        for (size_t i = 0; i < spks.size(); ++i) out[i] *= norm;
+    }
+
+private:
+    struct Vec { float x = 0, y = 0, z = 0; };
+    struct Tri { int i[3]; float m[9]; };
+    std::vector<SpeakerDef> spks;
+    std::vector<Vec> vecs;     // vrais haut-parleurs (hors LFE) puis imaginaires
+    std::vector<int> real;     // index de canal de chaque vrai haut-parleur
+    std::vector<Tri> tris;
+    int nReal = 0;
+};
+
+// ----------------------------------------------------------------------------------------------
+// Bed -> binaural : chaque canal est un haut-parleur virtuel place avec la HRTF. Le LFE va au centre.
+// ----------------------------------------------------------------------------------------------
+class BedBinaural
+{
+public:
+    static constexpr float kLfeGain = 0.35f;
+
+    void prepare (const HrtfSet* hrtf, double sampleRate, int maxBlockSize, const std::vector<SpeakerDef>& spk)
+    {
+        spks = spk;
+        maxBlock = std::max (1, maxBlockSize);
+        panners.clear();
+        panners.resize (spks.size());
+        for (size_t i = 0; i < spks.size(); ++i)
+        {
+            if (spks[i].lfe) continue;
+            panners[i].prepare (hrtf, sampleRate, maxBlock);
+            panners[i].setTarget (spks[i].az, spks[i].el, 1.0f);
+        }
+        tmpL.assign ((size_t) maxBlock, 0.0f);
+        tmpR.assign ((size_t) maxBlock, 0.0f);
+    }
+
+    void reset()
+    {
+        for (auto& p : panners) p.reset();
+    }
+
+    // in[canal][i] ; sortie stereo
+    void process (const float* const* in, float* outL, float* outR, int n)
+    {
+        int done = 0;
+        while (done < n)
+        {
+            const int m = std::min (maxBlock, n - done);
+            for (int i = 0; i < m; ++i) outL[done + i] = outR[done + i] = 0.0f;
+            for (size_t c = 0; c < spks.size(); ++c)
+            {
+                if (spks[c].lfe)
+                {
+                    for (int i = 0; i < m; ++i)
+                    {
+                        const float v = kLfeGain * in[c][done + i];
+                        outL[done + i] += v;
+                        outR[done + i] += v;
+                    }
+                    continue;
+                }
+                panners[c].process (in[c] + done, tmpL.data(), tmpR.data(), m);
+                for (int i = 0; i < m; ++i)
+                {
+                    outL[done + i] += tmpL[(size_t) i];
+                    outR[done + i] += tmpR[(size_t) i];
+                }
+            }
+            done += m;
+        }
+    }
+
+private:
+    std::vector<SpeakerDef> spks;
+    std::vector<BinauralPanner> panners;
+    std::vector<float> tmpL, tmpR;
+    int maxBlock = 512;
+};
+
+}  // namespace sawtch
