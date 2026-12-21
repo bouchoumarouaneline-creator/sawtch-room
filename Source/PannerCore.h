@@ -74,7 +74,46 @@ struct HrtfSet
         std::memcpy (ir.data(), p + off, ir.size() * sizeof (float));
 
         buildVectors();
+        symmetrize();
         return true;
+    }
+
+    // La tete artificielle mesuree n'est pas parfaitement symetrique (a 0 deg : oreille D ~ +1 dB plus forte)
+    // => une source "au centre" penche a droite. Pour chaque direction, on ramene le niveau de chaque
+    // oreille a la moyenne geometrique entre cette oreille et l'oreille opposee du point miroir gauche/droite.
+    // Seul le gain global de chaque HRIR change (|g| < ~1 dB) : formes, creux du pavillon et retards (ITD) sont intacts.
+    void symmetrize()
+    {
+        std::vector<double> lvl ((size_t) nPoints * 2);
+        for (int p = 0; p < nPoints; ++p)
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                const float* h = hrir (p, ch);
+                double e = 0;
+                for (int t = 0; t < nTaps; ++t) e += (double) h[t] * h[t];
+                lvl[(size_t) p * 2 + (size_t) ch] = std::sqrt (e);
+            }
+
+        std::vector<float> gain ((size_t) nPoints * 2, 1.0f);
+        for (int p = 0; p < nPoints; ++p)
+        {
+            const float* v = &vec[(size_t) p * 3];
+            const int j = nearest (v[0], -v[1], v[2]);
+            const float* w = &vec[(size_t) j * 3];
+            if (v[0] * w[0] - v[1] * w[1] + v[2] * w[2] < 0.9995f) continue;  // pas de miroir mesure
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                const double a = lvl[(size_t) p * 2 + (size_t) ch], b = lvl[(size_t) j * 2 + (size_t) (1 - ch)];
+                if (a > 0 && b > 0) gain[(size_t) p * 2 + (size_t) ch] = (float) (std::sqrt (a * b) / a);
+            }
+        }
+        for (int p = 0; p < nPoints; ++p)
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                float* h = &ir[((size_t) p * 2 + (size_t) ch) * (size_t) nTaps];
+                const float g = gain[(size_t) p * 2 + (size_t) ch];
+                for (int t = 0; t < nTaps; ++t) h[t] *= g;
+            }
     }
 
     void buildVectors()
