@@ -119,6 +119,16 @@ private:
     sawtch::Registry registry;
     std::uint64_t regId = 0;
     int slot = -1;
+    // bed (5.1/7.1/7.1.4) en mode BED : un objet par canal dans le registre (canal 0 = slot principal)
+    int bedSlot[16] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+    int bedPublished = 0;
+    float bedLv[16] = { 0 };
+    std::vector<sawtch::SpeakerDef> bedSpk;
+    juce::String bedLabel[16];
+    void setupBedSlots (const juce::AudioChannelSet& set);
+    void releaseBedSlots();
+    void nameBedSlots();
+    void publishBed();
     juce::CriticalSection trackLock;
     juce::String trackName;
     juce::uint32 trackColour = 0xff66ff00u;
