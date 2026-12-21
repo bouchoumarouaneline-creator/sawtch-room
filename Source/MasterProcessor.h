@@ -6,7 +6,9 @@
 #include <atomic>
 
 #include "PluginCommon.h"
+#include "BedCore.h"
 #include "HeadphoneEQ.h"
+#include "LayoutUtil.h"
 #include "SharedRegistry.h"
 #include "WebEditor.h"
 
@@ -69,6 +71,14 @@ private:
     int xfLen = 12, xfPos = 0;
     float xfLpL = 0.0f, xfLpR = 0.0f, xfCoef = 0.1f;
     juce::SmoothedValue<float> xfGain;
+
+    // Entree "bed" multicanal (5.1 / 7.1 / 7.1.2 / 7.1.4) : chaque canal = haut-parleur virtuel (HRTF) -> stereo
+    sawtch::HrtfSet hrtfBase, hrtfHost;
+    sawtch::BedBinaural bed;
+    bool hrtfOk = false;
+    int bedChannels = 0, maxBlock = 512;
+    std::vector<float> bedL, bedR;
+    std::vector<float> bedPanL, bedPanR;   // gains du mixdown stereo classique (par canal)
 
     sawtch::Registry registry;
     double sampleRateHz = 48000.0;
