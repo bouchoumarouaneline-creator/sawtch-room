@@ -159,6 +159,7 @@ html,body{overflow-x:hidden}
 .lic button{margin-top:10px;width:100%;padding:10px;border:0;border-radius:8px;background:var(--hot,#35d08a);color:#04110a;font-weight:700;letter-spacing:.08em;cursor:pointer}
 .lic #lmsg{min-height:18px;margin-top:8px;font-size:12px;color:#ffb36b}
 .lic small{display:block;margin-top:10px;font-size:11px;opacity:.55}
+.kn b input.ke{width:64px;max-width:90%;font:inherit;text-align:center;background:#000;color:var(--text);border:1px solid var(--acc);border-radius:4px;padding:1px 2px;user-select:text;-webkit-user-select:text;cursor:text}
 </style>
 </head>
 <body data-role="master">
@@ -263,22 +264,29 @@ const pt=(a,r)=>{const x=a*Math.PI/180;return[32+r*Math.sin(x),32-r*Math.cos(x)]
 const arc=(a1,a2)=>{const p=pt(a1,26),q=pt(a2,26);return`M${p[0]} ${p[1]}A26 26 0 ${a2-a1>180?1:0} 1 ${q[0]} ${q[1]}`};
 function paint(k){const d=PRM[k],e=kn[k],v=S[k],a=d.wrap?v:-135+270*(v-d.min)/(d.max-d.min);
  e.vl.setAttribute('d',d.wrap?(Math.abs(a)<.5?'':a>0?arc(0,a):arc(a,0)):arc(-135,Math.max(-134.9,a)));
- e.qi.setAttribute('transform','rotate('+(a-128).toFixed(1)+' 32 32)');e.val.textContent=v.toFixed(d.n)+d.u;e.el.setAttribute('aria-valuenow',v.toFixed(d.n));e.el.setAttribute('aria-label',t(d.l))}
+ e.qi.setAttribute('transform','rotate('+(a-128).toFixed(1)+' 32 32)');if(!e.val.querySelector('input'))e.val.textContent=v.toFixed(d.n)+d.u;e.el.setAttribute('aria-valuenow',v.toFixed(d.n));e.el.setAttribute('aria-label',t(d.l))}
 function knobSet(k,v,user){const d=PRM[k];
  if(d.wrap){const R=d.max-d.min;v=((v-d.min)%R+R)%R+d.min}else v=clamp(v,d.min,d.max);
  if(v===S[k]&&!user)return;
  S[k]=v;paint(k);dirty=1;
  if(user){Bridge.set(k,v);if(d.geo){S.pre='custom';$('pre').value='custom'}}
  if(d.geo)roomInfo()}
+// double-click a knob = type its value (Enter = apply, Esc = cancel) ; Alt/Option-click = reset to default
+function typeValue(k,d){const b=kn[k].val;if(b.querySelector('input'))return;
+ const inp=document.createElement('input');inp.className='ke';inp.value=S[k].toFixed(d.n);inp.setAttribute('inputmode','decimal');inp.setAttribute('aria-label',t(d.l));
+ b.textContent='';b.appendChild(inp);inp.focus();inp.select();let done=0;
+ const fin=ok=>{if(done)return;done=1;if(ok){const v=parseFloat(inp.value.replace(',','.').replace(/[^0-9eE+\-.]/g,''));if(isFinite(v)){Bridge.begin(k);knobSet(k,v,true);Bridge.end(k)}}b.textContent='';paint(k)};
+ inp.onkeydown=ev=>{ev.stopPropagation();if(ev.key==='Enter'){ev.preventDefault();fin(true)}else if(ev.key==='Escape'){ev.preventDefault();fin(false)}};
+ inp.onpointerdown=ev=>ev.stopPropagation();inp.ondblclick=ev=>ev.stopPropagation();inp.onblur=()=>fin(true)}
 function mk(host,k){const d=PRM[k],e=document.createElement('div');e.className='kn';e.tabIndex=0;e.setAttribute('role','slider');e.setAttribute('aria-valuemin',d.min);e.setAttribute('aria-valuemax',d.max);
  e.innerHTML=`<svg viewBox="0 0 64 64"><path class="tr" d="${d.wrap?'M32 6A26 26 0 1 1 31.99 6':arc(-135,135)}"/>${d.wrap?'<circle cx="32" cy="2.5" r="2" fill="var(--hot)"/>':''}<path class="vl"/><image class="qi" href="${KQ}" x="10" y="10" width="44" height="44"/></svg><b></b><span data-i="${d.l}"></span>`;
  $(host).appendChild(e);kn[k]={el:e,vl:e.querySelector('.vl'),qi:e.querySelector('.qi'),val:e.querySelector('b')};
  let y0=null,a0=0;const ang=ev=>{const r=e.querySelector('svg').getBoundingClientRect();return Math.atan2(ev.clientX-r.left-r.width/2,-(ev.clientY-r.top-r.height/2))*180/Math.PI};
- e.onpointerdown=ev=>{y0=ev.clientY;a0=ang(ev);e.setPointerCapture(ev.pointerId);Bridge.begin(k)};
+ e.onpointerdown=ev=>{if(ev.target.closest&&ev.target.closest('input'))return;if(ev.altKey){ev.preventDefault();Bridge.begin(k);knobSet(k,d.def,true);Bridge.end(k);return}y0=ev.clientY;a0=ang(ev);e.setPointerCapture(ev.pointerId);Bridge.begin(k)};
  e.onpointermove=ev=>{if(y0===null)return;if(d.wrap){const g=ang(ev),da=((g-a0+540)%360+360)%360-180;a0=g;knobSet(k,S[k]+da*(ev.shiftKey?.2:1),true);return}
   const dy=y0-ev.clientY;y0=ev.clientY;knobSet(k,S[k]+dy/(ev.shiftKey?900:160)*(d.max-d.min),true)};
  const up=()=>{if(y0!==null){y0=null;Bridge.end(k)}};e.onpointerup=up;e.onpointercancel=up;
- e.ondblclick=()=>{Bridge.begin(k);knobSet(k,d.def,true);Bridge.end(k)};
+ e.ondblclick=ev=>{ev.preventDefault();typeValue(k,d)};
  e.onwheel=ev=>{ev.preventDefault();Bridge.begin(k);knobSet(k,S[k]-Math.sign(ev.deltaY)*(d.max-d.min)/60,true);Bridge.end(k)};
  e.onkeydown=ev=>{const s=(d.max-d.min)/(ev.shiftKey?200:50),dir=(ev.key==='ArrowUp'||ev.key==='ArrowRight')?1:(ev.key==='ArrowDown'||ev.key==='ArrowLeft')?-1:0;
   if(dir){ev.preventDefault();Bridge.begin(k);knobSet(k,S[k]+dir*s,true);Bridge.end(k)}};
