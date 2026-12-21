@@ -1,4 +1,5 @@
 #include "MasterProcessor.h"
+#include <HrtfData.h>
 
 juce::AudioProcessorValueTreeState::ParameterLayout SawtchMasterProcessor::createLayout()
 {
@@ -35,6 +36,7 @@ SawtchMasterProcessor::SawtchMasterProcessor()
     presetDir = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("SAWTCH").getChildFile ("headphones");
     presetDir.createDirectory();
     scanPresets();
+    hrtfOk = hrtfBase.loadFromMemory (HrtfData::hrtf_sadie_d2_48k_bin, (size_t) HrtfData::hrtf_sadie_d2_48k_binSize);
     registry.publishMaster (currentInfo());
     startTimerHz (10);
 }
@@ -46,8 +48,10 @@ SawtchMasterProcessor::~SawtchMasterProcessor()
 
 bool SawtchMasterProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
+    // sortie toujours stereo ; entree : stereo, ou bed multicanal (5.1 / 7.1 / 7.1.2 / 7.1.4) rendu en binaural
     return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo()
-           && layouts.getMainInputChannelSet() == juce::AudioChannelSet::stereo();
+           && (layouts.getMainInputChannelSet() == juce::AudioChannelSet::stereo()
+               || sawtchlay::isBed (layouts.getMainInputChannelSet()));
 }
 
 sawtch::MasterInfo SawtchMasterProcessor::currentInfo() const
@@ -64,10 +68,32 @@ sawtch::MasterInfo SawtchMasterProcessor::currentInfo() const
     return m;
 }
 
-void SawtchMasterProcessor::prepareToPlay (double sampleRate, int)
+void SawtchMasterProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     sawtchlic::License::get().reloadIfInvalid();
     sampleRateHz = sampleRate;
+    maxBlock = juce::jmax (1, samplesPerBlock);
+    bedChannels = 0;
+    if (getTotalNumInputChannels() > 2 && hrtfOk)
+    {
+        const auto set = getChannelLayoutOfBus (true, 0);
+        const auto spk = sawtchlay::speakersFor (set);
+        hrtfHost = (std::abs (sampleRate - (double) hrtfBase.fs) < 1.0) ? hrtfBase : hrtfBase.resampledTo (sampleRate);
+        bed.prepare (&hrtfHost, sampleRate, maxBlock, spk);
+        bedL.assign ((size_t) maxBlock, 0.0f);
+        bedR.assign ((size_t) maxBlock, 0.0f);
+        bedPanL.assign (spk.size(), 0.0f);
+        bedPanR.assign (spk.size(), 0.0f);
+        for (size_t c = 0; c < spk.size(); ++c)   // mixdown stereo classique : puissance constante selon l'azimut (+ = gauche)
+        {
+            if (spk[c].lfe) { bedPanL[c] = bedPanR[c] = 0.5f; continue; }
+            const float p = -std::sin (juce::degreesToRadians (spk[c].az));   // + = droite
+            const float th = (p + 1.0f) * 0.78539816f;
+            bedPanL[c] = std::cos (th);
+            bedPanR[c] = std::sin (th);
+        }
+        bedChannels = (int) spk.size();
+    }
     eq.prepare (sampleRate);
     xfLen = juce::jmax (1, (int) std::lround (sampleRate * 0.00025));   // ~0.25 ms (difference de trajet inter-aurale)
     xfBufL.assign ((size_t) xfLen, 0.0f);
@@ -144,6 +170,44 @@ void SawtchMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         return;
     if (! sawtchlic::License::get().isValid())   // pas de licence : le son passe tel quel
         return;
+
+    // ---- entree bed multicanal -> stereo (binaural, ou mixdown stereo classique si "Stereo") ----
+    if (getTotalNumInputChannels() > 2)
+    {
+        if (bedChannels != getTotalNumInputChannels() || buffer.getNumChannels() < bedChannels)
+        {
+            buffer.clear();   // layout non prepare : silence plutot que bruit
+            return;
+        }
+        const bool binaural = (int) std::lround (pOutMode->load()) == 0;
+        const float* ins[16];
+        for (int start = 0; start < n; start += maxBlock)
+        {
+            const int m = juce::jmin (maxBlock, n - start);
+            for (int c = 0; c < bedChannels; ++c)
+                ins[c] = buffer.getReadPointer (c) + start;
+            if (binaural)
+                bed.process (ins, bedL.data(), bedR.data(), m);
+            else
+            {
+                for (int i = 0; i < m; ++i)
+                {
+                    float a = 0.0f, b = 0.0f;
+                    for (int c = 0; c < bedChannels; ++c)
+                    {
+                        a += ins[c][i] * bedPanL[(size_t) c];
+                        b += ins[c][i] * bedPanR[(size_t) c];
+                    }
+                    bedL[(size_t) i] = a;
+                    bedR[(size_t) i] = b;
+                }
+            }
+            for (int c = 2; c < buffer.getNumChannels(); ++c)
+                buffer.clear (c, start, m);
+            std::copy (bedL.begin(), bedL.begin() + m, buffer.getWritePointer (0) + start);
+            std::copy (bedR.begin(), bedR.begin() + m, buffer.getWritePointer (1) + start);
+        }
+    }
 
     {
         const int xf = (int) std::lround (pXfeed->load());
