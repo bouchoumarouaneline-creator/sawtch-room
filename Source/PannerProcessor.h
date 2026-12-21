@@ -6,6 +6,8 @@
 #include <atomic>
 #include <vector>
 
+#include "BedCore.h"
+#include "LayoutUtil.h"
 #include "PluginCommon.h"
 #include "SharedRegistry.h"
 #include "SpatialEngine.h"
@@ -69,6 +71,16 @@ private:
     sawtch::SpatialEngine engine;
     sawtch::Delay dryDelayL, dryDelayR;
     bool hrtfOk = false;
+
+    // multicanal : objet -> haut-parleurs (VBAP) quand la piste est 5.1/7.1/7.1.4 ; bed en entree -> binaural
+    void processSpeakers (juce::AudioBuffer<float>& buffer);
+    void processBed (juce::AudioBuffer<float>& buffer);
+    sawtch::VbapRenderer vbap;
+    sawtch::BedBinaural bedBinaural;
+    int speakerChannels = 0, bedChannels = 0;
+    float curGA[16] = {}, curGB[16] = {}, tgtGA[16] = {}, tgtGB[16] = {};
+    bool gainsInit = false;
+    std::vector<float> bedL, bedR;
 
     int maxBlock = 512;
     double sampleRateHz = 48000.0;
