@@ -51,3 +51,34 @@ jobs:
         with:
           name: SAWTCH-${{ runner.os }}
           path: SAWTCH-*.zip
+
+      - name: Build ADM renderer
+        continue-on-error: true
+        run: cmake --build build --config Release --target sawtch_adm
+
+      - name: Package ADM renderer (macOS)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: |
+          mkdir -p adm/SAWTCH-ADM
+          cp "$(find build -name sawtch_adm -type f | head -1)" adm/SAWTCH-ADM/
+          cp Resources/hrtf_sadie_d2_48k.bin tools/adm/README.md tools/adm/render_adm.command adm/SAWTCH-ADM/
+          chmod +x adm/SAWTCH-ADM/sawtch_adm adm/SAWTCH-ADM/render_adm.command
+          codesign --force -s - adm/SAWTCH-ADM/sawtch_adm
+          cd adm && zip -r -y ../ADM-renderer-mac.zip SAWTCH-ADM
+
+      - name: Package ADM renderer (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force adm/SAWTCH-ADM | Out-Null
+          Copy-Item (Get-ChildItem -Path build -Recurse -Filter sawtch_adm.exe | Select-Object -First 1).FullName adm/SAWTCH-ADM/
+          Copy-Item Resources/hrtf_sadie_d2_48k.bin, tools/adm/README.md adm/SAWTCH-ADM/
+          Compress-Archive -Path adm/SAWTCH-ADM -DestinationPath ADM-renderer-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: SAWTCH-ADM-${{ runner.os }}
+          path: ADM-renderer-*.zip
