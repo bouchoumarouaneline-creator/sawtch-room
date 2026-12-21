@@ -71,6 +71,7 @@ void SawtchPannerProcessor::updateTrackProperties (const TrackProperties& proper
 
 void SawtchPannerProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    sawtchlic::License::get().reloadIfInvalid();
     sampleRateHz = sampleRate;
     maxBlock = juce::jmax (1, samplesPerBlock);
 
@@ -107,7 +108,7 @@ void SawtchPannerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     if (buffer.getNumChannels() < 2)
         return;
 
-    if (! hrtfOk)  // securite : sans HRTF on laisse passer le son
+    if (! hrtfOk || ! sawtchlic::License::get().isValid())  // securite : sans HRTF ou sans licence on laisse passer le son
     {
         if (! stereoIn)
             buffer.copyFrom (1, 0, buffer, 0, 0, n);
