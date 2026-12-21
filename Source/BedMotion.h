@@ -24,6 +24,7 @@ class BedMotion
 {
 public:
     static constexpr int kMax = 16;
+    BedMotion() { std::fill (busGain, busGain + kMax, 1.0f); std::fill (busTarget, busTarget + kMax, 1.0f); }
     struct Levels { double in = 0, left = 0, right = 0, room = 0; };
 
     // hrtf == nullptr : sortie haut-parleurs ; sinon sortie stereo. Alloue : hors du thread audio.
@@ -58,13 +59,14 @@ public:
             delayR.prepare (latency);
         }
         lat = latency;
-        restart();
+        restart (false);
     }
 
     // repart sans aucun son ancien (sans allouer) : quand le mode BED est reactive
-    void restart()
+    // fadeIn : la musique joue deja (changement de mode)
+    void restart (bool fadeIn = true)
     {
-        room.clear();
+        room.clear (fadeIn);
         first = true;
         air = 20000.0f;
         rigHold = 0;
@@ -77,9 +79,11 @@ public:
         }
     }
 
+    // roomOnly : le son direct (LFE compris) est coupe, il ne reste que la salle (retour d'effet sur une voie FX)
     // azSofa : + = gauche. stereoMix : sortie stereo simple (sans HRTF ni salle), binaural seulement
-    void setParams (float azSofa, float elevation, float distance, float lx, float ly, float lz, float alpha, float mix, bool stereoMix)
+    void setParams (float azSofa, float elevation, float distance, float lx, float ly, float lz, float alpha, float mix, bool stereoMix, bool roomOnly = false)
     {
+        dryTarget = roomOnly ? 0.0f : 1.0f;
         rot = azSofa;
         lift = binaural || hasTop ? elevation : 0.0f;   // 5.1 / 7.1 : pas de haut-parleur en hauteur
         dist = std::abs (distance - 1.0f) < 0.004f ? 1.0f : std::max (0.25f, distance);   // 1.00 m affiche = gain 1 exact
@@ -88,6 +92,17 @@ public:
         {
             const auto& s = spk[(size_t) dirSrc[k]];
             room.setParams (s.az + rot, raised (s.el), dist, lx, ly, lz, alpha, mix, (int) k);
+        }
+    }
+
+    // haut-parleurs qui recoivent la salle (sortie haut-parleurs) : centre (dialogue) et plafond peuvent en etre exclus
+    void setRoomSpeakers (bool centre, bool ceiling)
+    {
+        for (int c = 0; c < nCh; ++c)
+        {
+            const auto& d = spk[(size_t) c];
+            const bool isTop = d.el > 30.0f, isCentre = ! isTop && std::abs (d.az) < 0.5f;
+            busTarget[c] = (isTop && ! ceiling) || (isCentre && ! centre) ? 0.0f : 1.0f;
         }
     }
 
@@ -137,7 +152,7 @@ private:
     void speakerOut (float* const* ch, const float* const* in, float* const* bus, int n, Levels& lv)
     {
         const bool still = std::abs (rot) < 0.005f && std::abs (lift) < 0.005f;
-        const float g = 1.0f / dist;
+        const float g = dryTarget / dist;
 
         // absorption de l'air, sur une copie (memes lois que l'objet)
         const float cut = std::max (3500.0f, std::min (20000.0f, 20000.0f / (1.0f + 0.35f * std::max (0.0f, dist - 1.0f))));
@@ -170,6 +185,10 @@ private:
         for (int c = 0; c < nCh; ++c)
         {
             double e = 0.0;
+            const float b1 = approach (busGain[c], busTarget[c]), b0 = first ? b1 : busGain[c];
+            busGain[c] = b1;
+            if (b0 != 1.0f || b1 != 1.0f)
+                for (int i = 0; i < n; ++i) bus[c][i] *= b0 + (b1 - b0) * ((float) (i + 1) / (float) n);
             for (int i = 0; i < n; ++i)
             {
                 ch[c][i] += bus[c][i];
@@ -229,11 +248,13 @@ private:
             }
         direct.process (src, dL.data(), dR.data(), n);
 
+        const float dryTo = approach (dryGain, dryTarget), dryFrom = first ? dryTo : dryGain;
+        dryGain = dryTo;
         for (int i = 0; i < n; ++i)
         {
-            const float w = st0 + (st1 - st0) * ((float) (i + 1) / (float) n);
-            dL[(size_t) i] = (1.0f - w) * dL[(size_t) i] + w * sl[(size_t) i];
-            dR[(size_t) i] = (1.0f - w) * dR[(size_t) i] + w * sr[(size_t) i];
+            const float t = (float) (i + 1) / (float) n, w = st0 + (st1 - st0) * t, d = dryFrom + (dryTo - dryFrom) * t;
+            dL[(size_t) i] = d * ((1.0f - w) * dL[(size_t) i] + w * sl[(size_t) i]);
+            dR[(size_t) i] = d * ((1.0f - w) * dR[(size_t) i] + w * sr[(size_t) i]);
         }
 
         // salle : seulement tant qu'elle sonne (plus l'historique des HRTF)
@@ -279,8 +300,9 @@ private:
     double fs = 48000.0;
     int nCh = 0, nBus = 0, maxBlock = 512, lat = 0, rigHold = 0;
     bool binaural = false, hasTop = false, first = true;
-    float rot = 0.0f, lift = 0.0f, dist = 1.0f, smooth = 1.0f;
+    float rot = 0.0f, lift = 0.0f, dist = 1.0f, smooth = 1.0f, dryTarget = 1.0f, dryGain = 1.0f;
     float gains[kMax][kMax] = {}, lp[kMax] = {}, air = 20000.0f;
+    float busGain[kMax], busTarget[kMax];   // part de la salle envoyee a chaque haut-parleur
     float foldL[kMax][2] = {}, foldR[kMax][2] = {}, lfeGain = 1.0f, stTarget = 0.0f, stMix = 0.0f;
 };
 

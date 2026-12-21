@@ -9,8 +9,8 @@
 namespace
 {
 const char* const kSliderIds[] = { "azimuth", "elevation", "distance", "roomMix", "width", "length", "height", "absorption", "hpIndex",
-                                   "bedAzimuth", "bedElevation", "bedDistance", "bedRoomMix" };
-const char* const kToggleIds[] = { "bypass", "correction", "bedMode" };
+                                   "bedAzimuth", "bedElevation", "bedDistance", "bedRoomMix", "masterRoom" };
+const char* const kToggleIds[] = { "bypass", "correction", "bedMode", "speakers", "roomOnly", "roomCentre", "roomCeiling" };
 const char* const kComboIds[] = { "outputMode", "monitorMode", "crossfeed" };
 
 juce::File presetDir (const juce::String& role)
@@ -78,7 +78,7 @@ SawtchWebEditor::SawtchWebEditor (juce::AudioProcessor& p, juce::AudioProcessorV
             {
                 if (! e->hasTagName ("PARAM")) continue;
                 const auto id = e->getStringAttribute ("id");
-                if (id == "bypass" || id == "hpIndex" || id == "correction") continue;   // reglages d'ecoute, pas de la scene
+                if (id == "bypass" || id == "hpIndex" || id == "correction" || id == "speakers") continue;   // reglages d'ecoute, pas de la scene
                 if (auto* prm = state.getParameter (id))
                     prm->setValueNotifyingHost (prm->convertTo0to1 ((float) e->getDoubleAttribute ("value")));
             }

@@ -49,6 +49,8 @@ inline std::vector<SpeakerDef> presetLayout (int channels)
 // VBAP 3D (Pulkki) : on cherche le triplet de haut-parleurs qui entoure la direction demandee.
 // Deux haut-parleurs "imaginaires" (zenith, nadir) ferment la sphere si le layout n'a pas de hauteur ;
 // leur energie est redistribuee sur les vrais haut-parleurs.
+// Une face a plus de 3 haut-parleurs (plafond du 7.1.4, mur arriere...) est decoupee depuis son centre, et le gain du
+// centre est partage egalement entre eux : aucune diagonale n'est privilegiee, gauche et droite restent equilibrees.
 // ----------------------------------------------------------------------------------------------
 class VbapRenderer
 {
@@ -62,9 +64,7 @@ public:
         {
             if (spks[i].lfe) continue;
             Vec v;
-            // micro-decalage d'elevation (0,03 deg x rang) : evite les quadrilateres coplanaires (ex. 4 haut-parleurs de hauteur),
-            // dont la triangulation serait ambigue
-            HrtfSet::unitVector (spks[i].az, spks[i].el + 0.03f * (float) ((i * 7) % 5), v.x, v.y, v.z);
+            HrtfSet::unitVector (spks[i].az, spks[i].el, v.x, v.y, v.z);
             vecs.push_back (v);
             real.push_back ((int) i);
         }
@@ -80,37 +80,30 @@ public:
         if (! hasBottom) vecs.push_back ({ 0.0f, 0.0f, -1.0f });
 
         tris.clear();
-        const int n = (int) vecs.size();
+        faces.clear();
+        nPoints = (int) vecs.size();
+        const int n = nPoints;
         for (int a = 0; a < n; ++a)
             for (int b = a + 1; b < n; ++b)
                 for (int c = b + 1; c < n; ++c)
                 {
-                    Tri t;
-                    t.i[0] = a; t.i[1] = b; t.i[2] = c;
-                    const Vec &p = vecs[(size_t) a], &q = vecs[(size_t) b], &r = vecs[(size_t) c];
-                    // inverse de la matrice [p;q;r]
-                    const float det = p.x * (q.y * r.z - q.z * r.y) - p.y * (q.x * r.z - q.z * r.x) + p.z * (q.x * r.y - q.y * r.x);
-                    if (std::abs (det) < 1.0e-3f) continue;
                     // seules les faces de l'enveloppe convexe sont valides (triangulation sans recouvrement)
+                    const Vec p = vecs[(size_t) a], u = minus (vecs[(size_t) b], p), w = minus (vecs[(size_t) c], p);
+                    Vec nrm { u.y * w.z - u.z * w.y, u.z * w.x - u.x * w.z, u.x * w.y - u.y * w.x };
+                    const float len = std::sqrt (dot (nrm, nrm));
+                    if (len < 1.0e-6f) continue;
+                    bool pos = false, neg = false;
+                    std::vector<int> face;   // tous les points de ce plan, dans l'ordre des canaux
+                    for (int k = 0; k < n; ++k)
                     {
-                        const float ux = q.x - p.x, uy = q.y - p.y, uz = q.z - p.z, wx = r.x - p.x, wy = r.y - p.y, wz = r.z - p.z;
-                        const float nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
-                        const float eps = 1.0e-6f;
-                        bool pos = false, neg = false;
-                        for (int k = 0; k < n; ++k)
-                        {
-                            if (k == a || k == b || k == c) continue;
-                            const float dk = nx * (vecs[(size_t) k].x - p.x) + ny * (vecs[(size_t) k].y - p.y) + nz * (vecs[(size_t) k].z - p.z);
-                            if (dk > eps) pos = true;
-                            if (dk < -eps) neg = true;
-                        }
-                        if (pos && neg) continue;
+                        const float dk = k == a || k == b || k == c ? 0.0f : dot (nrm, minus (vecs[(size_t) k], p)) / len;
+                        if (dk > 1.0e-4f) pos = true;
+                        else if (dk < -1.0e-4f) neg = true;
+                        else face.push_back (k);
                     }
-                    const float d = 1.0f / det;
-                    t.m[0] = (q.y * r.z - q.z * r.y) * d;  t.m[1] = (p.z * r.y - p.y * r.z) * d;  t.m[2] = (p.y * q.z - p.z * q.y) * d;
-                    t.m[3] = (q.z * r.x - q.x * r.z) * d;  t.m[4] = (p.x * r.z - p.z * r.x) * d;  t.m[5] = (p.z * q.x - p.x * q.z) * d;
-                    t.m[6] = (q.x * r.y - q.y * r.x) * d;  t.m[7] = (p.y * r.x - p.x * r.y) * d;  t.m[8] = (p.x * q.y - p.y * q.x) * d;
-                    tris.push_back (t);
+                    if (pos && neg) continue;
+                    if (face.size() == 3) addTriangle (a, b, c, 1.0e-3f);
+                    else if (face[0] == a && face[1] == b && face[2] == c) addFace (face, u, nrm);   // une seule fois par face
                 }
     }
 
@@ -149,11 +142,16 @@ public:
         float sum2 = 0.0f;
         for (int k = 0; k < 3; ++k)
         {
-            if (bi[k] >= nReal) continue;  // imaginaire
             const float g = std::max (0.0f, bg[k]);
-            out[real[(size_t) bi[k]]] = g;
-            sum2 += g * g;
+            if (bi[k] < nReal) out[real[(size_t) bi[k]]] += g;
+            else if (bi[k] >= nPoints)  // centre d'une face : part egale pour chacun de ses haut-parleurs
+            {
+                const auto& face = faces[(size_t) (bi[k] - nPoints)];
+                for (int m : face)
+                    if (m < nReal) out[real[(size_t) m]] += g / (float) face.size();
+            }
         }
+        for (size_t i = 0; i < spks.size(); ++i) sum2 += out[i] * out[i];
         if (sum2 < 1.0e-12f)  // cas degenere : haut-parleur le plus proche
         {
             int bestK = 0;
@@ -173,11 +171,58 @@ public:
 private:
     struct Vec { float x = 0, y = 0, z = 0; };
     struct Tri { int i[3]; float m[9]; };
+
+    static Vec minus (const Vec& a, const Vec& b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }
+    static float dot (const Vec& a, const Vec& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+    void addTriangle (int a, int b, int c, float minDet)
+    {
+        const Vec &p = vecs[(size_t) a], &q = vecs[(size_t) b], &r = vecs[(size_t) c];
+        // inverse de la matrice [p;q;r]
+        const float det = p.x * (q.y * r.z - q.z * r.y) - p.y * (q.x * r.z - q.z * r.x) + p.z * (q.x * r.y - q.y * r.x);
+        if (std::abs (det) < minDet) return;
+        const float d = 1.0f / det;
+        Tri t;
+        t.i[0] = a; t.i[1] = b; t.i[2] = c;
+        t.m[0] = (q.y * r.z - q.z * r.y) * d;  t.m[1] = (p.z * r.y - p.y * r.z) * d;  t.m[2] = (p.y * q.z - p.z * q.y) * d;
+        t.m[3] = (q.z * r.x - q.x * r.z) * d;  t.m[4] = (p.x * r.z - p.z * r.x) * d;  t.m[5] = (p.z * q.x - p.x * q.z) * d;
+        t.m[6] = (q.x * r.y - q.y * r.x) * d;  t.m[7] = (p.y * r.x - p.x * r.y) * d;  t.m[8] = (p.x * q.y - p.y * q.x) * d;
+        tris.push_back (t);
+    }
+
+    // face plane a plus de 3 points : un triangle par cote, tous relies au centre
+    void addFace (const std::vector<int>& face, const Vec& side, const Vec& normal)
+    {
+        Vec m;
+        for (int k : face)
+        {
+            m.x += vecs[(size_t) k].x / (float) face.size();
+            m.y += vecs[(size_t) k].y / (float) face.size();
+            m.z += vecs[(size_t) k].z / (float) face.size();
+        }
+        const int centre = (int) vecs.size();
+        vecs.push_back (m);
+        faces.push_back (face);
+
+        const Vec e2 { normal.y * side.z - normal.z * side.y, normal.z * side.x - normal.x * side.z, normal.x * side.y - normal.y * side.x };
+        const float l1 = std::sqrt (dot (side, side)), l2 = std::sqrt (dot (e2, e2));
+        auto turn = [&] (int k)
+        {
+            const Vec v = minus (vecs[(size_t) k], m);
+            return std::atan2 (dot (v, e2) / l2, dot (v, side) / l1);
+        };
+        std::vector<int> ring = face;
+        std::sort (ring.begin(), ring.end(), [&] (int x, int y) { return turn (x) < turn (y); });
+        for (size_t k = 0; k < ring.size(); ++k)
+            addTriangle (ring[k], ring[(k + 1) % ring.size()], centre, 1.0e-5f);
+    }
+
     std::vector<SpeakerDef> spks;
-    std::vector<Vec> vecs;     // vrais haut-parleurs (hors LFE) puis imaginaires
+    std::vector<Vec> vecs;     // vrais haut-parleurs (hors LFE), puis imaginaires, puis centres des faces
+    std::vector<std::vector<int>> faces;   // points de chaque face qui a un centre
     std::vector<int> real;     // index de canal de chaque vrai haut-parleur
     std::vector<Tri> tris;
-    int nReal = 0;
+    int nReal = 0, nPoints = 0;   // nPoints = vrais + imaginaires
 };
 
 // ----------------------------------------------------------------------------------------------

@@ -38,6 +38,9 @@ inline constexpr ParamDef kBedParams[4] = {
     { "bedRoomMix", "Bed Room Mix", 0.0f, 100.0f, 0.0f, "%" },
 };
 
+// 8D ROOM sur un bus multicanal : salle ajoutee a tout le mix (0 = rien)
+inline constexpr ParamDef kMasterRoomParam = { "masterRoom", "Room Mix", 0.0f, 100.0f, 0.0f, "%" };
+
 // version : 1 pour les parametres d'origine ; plus grand pour ceux ajoutes ensuite (ordre stable en Audio Unit)
 inline void addFloatParams (juce::AudioProcessorValueTreeState::ParameterLayout& layout, const ParamDef* defs, int count, int version = 1)
 {

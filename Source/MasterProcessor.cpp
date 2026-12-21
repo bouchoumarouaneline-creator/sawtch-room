@@ -14,6 +14,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout SawtchMasterProcessor::creat
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "crossfeed", 1 }, "Crossfeed",
                                                               juce::StringArray { "Off", "Light", "Medium" }, 0));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "hpIndex", 1 }, "Headphone Preset", 0, 63, 0));
+    // piste multicanal : sortie sur tous les haut-parleurs (meme format) au lieu du casque
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "speakers", 2 }, "Speakers Output", false));
+    sawtchui::addFloatParams (layout, &sawtchui::kMasterRoomParam, 1, 2);
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "roomCentre", 2 }, "Room In Centre", true));
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "roomCeiling", 2 }, "Room In Ceiling", true));
     return layout;
 }
 
@@ -33,6 +38,10 @@ SawtchMasterProcessor::SawtchMasterProcessor()
     pCorrection = apvts.getRawParameterValue ("correction");
     pHpIndex = apvts.getRawParameterValue ("hpIndex");
     pXfeed = apvts.getRawParameterValue ("crossfeed");
+    pSpeakers = apvts.getRawParameterValue ("speakers");
+    pRoomMix = apvts.getRawParameterValue ("masterRoom");
+    pRoomCentre = apvts.getRawParameterValue ("roomCentre");
+    pRoomCeiling = apvts.getRawParameterValue ("roomCeiling");
     presetDir = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("SAWTCH").getChildFile ("headphones");
     presetDir.createDirectory();
     scanPresets();
@@ -48,10 +57,10 @@ SawtchMasterProcessor::~SawtchMasterProcessor()
 
 bool SawtchMasterProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
-    // sortie toujours stereo ; entree : stereo, ou bed multicanal (5.1 / 7.1 / 7.1.2 / 7.1.4) rendu en binaural
-    return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo()
-           && (layouts.getMainInputChannelSet() == juce::AudioChannelSet::stereo()
-               || sawtchlay::isBed (layouts.getMainInputChannelSet()));
+    // stereo -> stereo ; bed multicanal -> stereo (casque), ou -> meme format (casque sur L/R, ou tous les haut-parleurs)
+    const auto in = layouts.getMainInputChannelSet(), out = layouts.getMainOutputChannelSet();
+    const auto stereo = juce::AudioChannelSet::stereo();
+    return (in == stereo && out == stereo) || (sawtchlay::isBed (in) && (out == stereo || out == in));
 }
 
 sawtch::MasterInfo SawtchMasterProcessor::currentInfo() const
@@ -80,6 +89,7 @@ void SawtchMasterProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
         const auto spk = sawtchlay::speakersFor (set);
         hrtfHost = (std::abs (sampleRate - (double) hrtfBase.fs) < 1.0) ? hrtfBase : hrtfBase.resampledTo (sampleRate);
         bed.prepare (&hrtfHost, sampleRate, maxBlock, spk);
+        mixRoom.prepare (spk, nullptr, sampleRate, maxBlock, 0);
         bedL.assign ((size_t) maxBlock, 0.0f);
         bedR.assign ((size_t) maxBlock, 0.0f);
         bedPanL.assign (spk.size(), 0.0f);
@@ -94,6 +104,9 @@ void SawtchMasterProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
         }
         bedChannels = (int) spk.size();
     }
+    sameOut = bedChannels > 0 && getChannelLayoutOfBus (false, 0) == getChannelLayoutOfBus (true, 0);
+    spkMix = sameOut && pSpeakers->load() > 0.5f ? 1.0f : 0.0f;
+    phonesIdle = true;
     eq.prepare (sampleRate);
     xfLen = juce::jmax (1, (int) std::lround (sampleRate * 0.00025));   // ~0.25 ms (difference de trajet inter-aurale)
     xfBufL.assign ((size_t) xfLen, 0.0f);
@@ -171,7 +184,6 @@ void SawtchMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     if (! sawtchlic::License::get().isValid())   // pas de licence : le son passe tel quel
         return;
 
-    // ---- entree bed multicanal -> stereo (binaural, ou mixdown stereo classique si "Stereo") ----
     if (getTotalNumInputChannels() > 2)
     {
         if (bedChannels != getTotalNumInputChannels() || buffer.getNumChannels() < bedChannels)
@@ -179,91 +191,136 @@ void SawtchMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             buffer.clear();   // layout non prepare : silence plutot que bruit
             return;
         }
-        const bool binaural = (int) std::lround (pOutMode->load()) == 0;
-        const float* ins[16];
-        for (int start = 0; start < n; start += maxBlock)
+        processBed (buffer, n);
+    }
+    else
+        headphoneStage (buffer.getWritePointer (0), buffer.getWritePointer (1), n);
+
+    const int shown = spkMix > 0.0f ? juce::jmin (kMaxOut, bedChannels) : 2;
+    const float decay = std::exp (-(float) n / (float) (sampleRateHz * 0.3));
+    for (int c = 0; c < shown; ++c)
+    {
+        const float* x = buffer.getReadPointer (c);
+        double e = 0.0;
+        for (int i = 0; i < n; ++i) e += (double) x[i] * x[i];
+        meterHold[c] = juce::jmax (sawtchui::toMeter ((float) std::sqrt (e / n)), meterHold[c] * decay);
+        meters[c].store (meterHold[c], std::memory_order_relaxed);
+    }
+    meterCount.store (shown, std::memory_order_relaxed);
+
+    lastAudioMs.store (sawtch::Registry::nowMs(), std::memory_order_relaxed);
+    registry.publishMaster (currentInfo());
+}
+
+// Bed multicanal -> casque (binaural, ou mixdown stereo classique si "Stereo") sur L/R, ou -> haut-parleurs :
+// les canaux passent tels quels, sans correction casque ni crossfeed.
+void SawtchMasterProcessor::processBed (juce::AudioBuffer<float>& buffer, int n)
+{
+    const float target = sameOut && pSpeakers->load() > 0.5f ? 1.0f : 0.0f;
+    const bool binaural = (int) std::lround (pOutMode->load()) == 0;
+    mixRoom.setParams (0.0f, 0.0f, 1.0f, pLength->load(), pWidth->load(), pHeight->load(), pAbs->load(),
+                       pBypass->load() < 0.5f ? pRoomMix->load() * 0.01f : 0.0f, false);
+    mixRoom.setRoomSpeakers (pRoomCentre->load() > 0.5f, pRoomCeiling->load() > 0.5f);
+    const float* ins[16];
+    float* chans[16];
+    for (int start = 0; start < n; start += maxBlock)
+    {
+        const int m = juce::jmin (maxBlock, n - start);
+        for (int c = 0; c < bedChannels; ++c)
+            chans[c] = buffer.getWritePointer (c) + start;
+        mixRoom.process (chans, m);
+        const float maxStep = (float) m / (float) (sampleRateHz * 0.03);
+        const float w0 = spkMix, w1 = w0 + juce::jlimit (-maxStep, maxStep, target - w0);
+        spkMix = w1;
+        if (w0 >= 1.0f && w1 >= 1.0f)
         {
-            const int m = juce::jmin (maxBlock, n - start);
-            for (int c = 0; c < bedChannels; ++c)
-                ins[c] = buffer.getReadPointer (c) + start;
-            if (binaural)
-                bed.process (ins, bedL.data(), bedR.data(), m);
-            else
+            phonesIdle = true;
+            continue;   // haut-parleurs : identique au bit pres
+        }
+        if (phonesIdle)
+        {
+            phonesIdle = false;
+            bed.reset();
+            std::fill (xfBufL.begin(), xfBufL.end(), 0.0f);
+            std::fill (xfBufR.begin(), xfBufR.end(), 0.0f);
+            xfLpL = xfLpR = 0.0f;
+        }
+
+        for (int c = 0; c < bedChannels; ++c)
+            ins[c] = buffer.getReadPointer (c) + start;
+        if (binaural)
+            bed.process (ins, bedL.data(), bedR.data(), m);
+        else
+        {
+            for (int i = 0; i < m; ++i)
             {
-                for (int i = 0; i < m; ++i)
+                float a = 0.0f, b = 0.0f;
+                for (int c = 0; c < bedChannels; ++c)
                 {
-                    float a = 0.0f, b = 0.0f;
-                    for (int c = 0; c < bedChannels; ++c)
-                    {
-                        a += ins[c][i] * bedPanL[(size_t) c];
-                        b += ins[c][i] * bedPanR[(size_t) c];
-                    }
-                    bedL[(size_t) i] = a;
-                    bedR[(size_t) i] = b;
+                    a += ins[c][i] * bedPanL[(size_t) c];
+                    b += ins[c][i] * bedPanR[(size_t) c];
                 }
+                bedL[(size_t) i] = a;
+                bedR[(size_t) i] = b;
             }
-            for (int c = 2; c < buffer.getNumChannels(); ++c)
-                buffer.clear (c, start, m);
-            std::copy (bedL.begin(), bedL.begin() + m, buffer.getWritePointer (0) + start);
-            std::copy (bedR.begin(), bedR.begin() + m, buffer.getWritePointer (1) + start);
+        }
+        headphoneStage (bedL.data(), bedR.data(), m);
+
+        const bool fading = w0 > 0.0f || w1 > 0.0f;
+        for (int c = 0; c < buffer.getNumChannels(); ++c)
+        {
+            float* x = buffer.getWritePointer (c) + start;
+            const float* phones = c == 0 ? bedL.data() : (c == 1 ? bedR.data() : nullptr);
+            if (! fading)
+            {
+                if (phones != nullptr) std::copy (phones, phones + m, x);
+                else std::fill (x, x + m, 0.0f);
+                continue;
+            }
+            for (int i = 0; i < m; ++i)
+            {
+                const float w = w0 + (w1 - w0) * ((float) (i + 1) / (float) m);
+                x[i] = w * x[i] + (phones != nullptr ? (1.0f - w) * phones[i] : 0.0f);
+            }
         }
     }
+}
 
+void SawtchMasterProcessor::headphoneStage (float* pl, float* pr, int n)
+{
+    const int xf = (int) std::lround (pXfeed->load());
+    const bool xfOn = xf > 0 && (int) std::lround (pOutMode->load()) == 1
+                      && (int) std::lround (pMonMode->load()) == 0 && pBypass->load() < 0.5f;
+    xfGain.setTargetValue (xfOn ? (xf == 1 ? 0.20f : 0.35f) : 0.0f);
+    if (xfGain.isSmoothing() || xfGain.getTargetValue() > 0.0f)
     {
-        const int xf = (int) std::lround (pXfeed->load());
-        const bool xfOn = xf > 0 && (int) std::lround (pOutMode->load()) == 1
-                          && (int) std::lround (pMonMode->load()) == 0 && pBypass->load() < 0.5f;
-        xfGain.setTargetValue (xfOn ? (xf == 1 ? 0.20f : 0.35f) : 0.0f);
-        if (xfGain.isSmoothing() || xfGain.getTargetValue() > 0.0f)
+        for (int i = 0; i < n; ++i)
         {
-            float* pl = buffer.getWritePointer (0);
-            float* pr = buffer.getWritePointer (1);
-            for (int i = 0; i < n; ++i)
-            {
-                const float g = xfGain.getNextValue();
-                const float l = pl[i], r = pr[i];
-                xfLpL += xfCoef * (l - xfLpL);
-                xfLpR += xfCoef * (r - xfLpR);
-                const float dl = xfBufL[(size_t) xfPos], dr = xfBufR[(size_t) xfPos];   // sortie retardee de l'autre canal
-                xfBufL[(size_t) xfPos] = xfLpL;
-                xfBufR[(size_t) xfPos] = xfLpR;
-                if (++xfPos >= xfLen) xfPos = 0;
-                const float norm = 1.0f / (1.0f + g);
-                pl[i] = (l + g * dr) * norm;
-                pr[i] = (r + g * dl) * norm;
-            }
+            const float g = xfGain.getNextValue();
+            const float l = pl[i], r = pr[i];
+            xfLpL += xfCoef * (l - xfLpL);
+            xfLpR += xfCoef * (r - xfLpR);
+            const float dl = xfBufL[(size_t) xfPos], dr = xfBufR[(size_t) xfPos];   // sortie retardee de l'autre canal
+            xfBufL[(size_t) xfPos] = xfLpL;
+            xfBufR[(size_t) xfPos] = xfLpR;
+            if (++xfPos >= xfLen) xfPos = 0;
+            const float norm = 1.0f / (1.0f + g);
+            pl[i] = (l + g * dr) * norm;
+            pr[i] = (r + g * dl) * norm;
         }
     }
 
     if (eqChannel.readIfNew (eqTmp, eqSeq))
         eq.setCoeffs (eqTmp);
-    eq.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n);
-
-    const float* l = buffer.getReadPointer (0);
-    const float* r = buffer.getReadPointer (1);
-    double sl = 0.0, sr = 0.0;
-    for (int i = 0; i < n; ++i)
-    {
-        sl += (double) l[i] * l[i];
-        sr += (double) r[i] * r[i];
-    }
-    const float decay = std::exp (-(float) n / (float) (sampleRateHz * 0.3));
-    sL = juce::jmax (sawtchui::toMeter ((float) std::sqrt (sl / n)), sL * decay);
-    sR = juce::jmax (sawtchui::toMeter ((float) std::sqrt (sr / n)), sR * decay);
-    meterL.store (sL, std::memory_order_relaxed);
-    meterR.store (sR, std::memory_order_relaxed);
-
-    lastAudioMs.store (sawtch::Registry::nowMs(), std::memory_order_relaxed);
-    registry.publishMaster (currentInfo());
+    eq.process (pl, pr, n);
 }
 
 void SawtchMasterProcessor::timerCallback()
 {
     if (sawtch::Registry::nowMs() - lastAudioMs.load (std::memory_order_relaxed) > 400)
     {
-        sL = sR = 0.0f;
-        meterL.store (0.0f);
-        meterR.store (0.0f);
+        for (auto& v : meterHold) v = 0.0f;
+        for (auto& v : meters) v.store (0.0f);
     }
     registry.publishMaster (currentInfo());  // signe de vie + reglages meme quand le DAW est arrete
     updateEq();
@@ -324,10 +381,20 @@ void SawtchMasterProcessor::pushToUi (juce::WebBrowserComponent& web)
     }
 
     juce::Array<juce::var> s;
-    s.add (meterL.load());
-    s.add (meterR.load());
+    const auto outSet = getChannelLayoutOfBus (false, 0);
+    const int shown = juce::jlimit (2, juce::jmax (2, juce::jmin (kMaxOut, outSet.size())), meterCount.load());
+    juce::StringArray chNames;
+    for (int c = 0; c < shown; ++c)
+    {
+        s.add (meters[c].load());
+        chNames.add (juce::AudioChannelSet::getAbbreviatedChannelTypeName (outSet.getTypeOfChannel (c)));
+    }
     juce::DynamicObject::Ptr m = new juce::DynamicObject();
     m->setProperty ("s", s);
+    m->setProperty ("n", chNames.joinIntoString ("|"));
+    m->setProperty ("f", outSet.size() > 2 ? sawtchlay::formatName (outSet) : juce::String());   // vide : pas de sortie haut-parleurs
+    // piste multicanal : format du bed ("7.1.2") qui recoit la salle ; vide en stereo
+    m->setProperty ("r", getTotalNumInputChannels() > 2 ? sawtchlay::formatName (getChannelLayoutOfBus (true, 0)) : juce::String());
     web.emitEventIfBrowserIsVisible ("meters", juce::var (m.get()));
 }
 #endif

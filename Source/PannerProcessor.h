@@ -73,6 +73,7 @@ private:
     std::atomic<float>* pBedEl = nullptr;
     std::atomic<float>* pBedDist = nullptr;
     std::atomic<float>* pBedMix = nullptr;
+    std::atomic<float>* pRoomOnly = nullptr;
 
     sawtch::HrtfSet hrtfBase, hrtfHost;
     sawtch::SpatialEngine engine;
@@ -87,7 +88,9 @@ private:
     // mode BED (seulement si l'entree est un bed) : tout le bed bouge, voir BedMotion.h.
     // L'objet continue de tourner en silence : le retour au mode OBJECT est un simple fondu.
     bool hasBedInput() const { return getTotalNumInputChannels() > 2; }
-    bool bedModeOn() const { return hasBedInput() && pBedMode->load() > 0.5f; }
+    // mode ROOM (voie FX / groupe multicanal) : moteur du bed, mais on ne sort que la salle
+    bool roomOnlyOn() const { return hasBedInput() && pRoomOnly->load() > 0.5f; }
+    bool bedModeOn() const { return hasBedInput() && (pBedMode->load() > 0.5f || pRoomOnly->load() > 0.5f); }
     void processModes (juce::AudioBuffer<float>& buffer);
     void processBedMode (juce::AudioBuffer<float>& buffer);
     void finishMeters (int numSamples);

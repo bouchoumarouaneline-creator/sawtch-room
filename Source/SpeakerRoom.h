@@ -53,14 +53,17 @@ public:
         gainCoef = 1.0f - std::exp (-1.0f / (float) (fs * 0.02));
         fadeLen = std::max (64, (int) (fs * 0.03));
         for (auto& s : src) s.fadePos = fadeLen;
+        inPos = fadeLen;
         next = 0;
         gain = target = 0.0f;
         silent = true;
     }
 
     // oublie tout le son en cours (sans allouer) : avant de remettre en marche un chemin arrete
-    void clear()
+    // fadeIn : le son arrive deja en route (changement de mode) ; il entre alors en 30 ms, sinon chaque reflexion clique
+    void clear (bool fadeIn = true)
     {
+        inPos = fadeIn ? 0 : fadeLen;
         for (auto& s : src) std::fill (s.line.begin(), s.line.end(), 0.0f);
         clearTail();
         gain = 0.0f;
@@ -92,7 +95,8 @@ public:
             }
             for (int i = 0; i < n; ++i)
             {
-                for (int s = 0; s < nSrc; ++s) src[(size_t) s].line[wpos] = in[s][i];
+                const float w = inPos < fadeLen ? (float) (++inPos) / (float) fadeLen : 1.0f;
+                for (int s = 0; s < nSrc; ++s) src[(size_t) s].line[wpos] = w * in[s][i];
                 wpos = (wpos + 1) & mask;
             }
             return 0.0;
@@ -120,10 +124,12 @@ public:
 
 private:
     static constexpr int N = 16;
+    int inPos = 0;   // fondu d'entree apres clear()
     static constexpr int kMaxTaps = 80;
     static constexpr int kChunk = 256;
     struct Req { float az = 0, el = 0, dist = 1, lx = 8, ly = 6, lz = 3.2f, alpha = 0.22f; };
-    struct Tap { int delay = 0, n = 0; int ch[3] = {}; float g[3] = {}; };
+    static constexpr int kMaxPerTap = 8;   // une face peut avoir plus de 3 haut-parleurs (plafond du 9.1.6 : 6)
+    struct Tap { int delay = 0, n = 0; int ch[kMaxPerTap] = {}; float g[kMaxPerTap] = {}; };
     struct Set
     {
         Tap taps[kMaxTaps];
@@ -182,7 +188,11 @@ private:
         for (size_t s = 0; s < src.size(); ++s)
         {
             Source& q = src[s];
-            for (int i = 0; i < n; ++i) q.line[(wpos + (size_t) i) & mask] = in[s][start + i];
+            if (inPos >= fadeLen)
+                for (int i = 0; i < n; ++i) q.line[(wpos + (size_t) i) & mask] = in[s][start + i];
+            else
+                for (int i = 0; i < n; ++i)
+                    q.line[(wpos + (size_t) i) & mask] = in[s][start + i] * std::min (1.0f, (float) (inPos + i + 1) / (float) fadeLen);
             const bool fading = q.fadePos < fadeLen;
             float w[kChunk], w2[kChunk];
             for (int i = 0; i < n; ++i)
@@ -200,6 +210,8 @@ private:
                 for (int i = 0; i < n; ++i) inject[k][i] += sign * send[i];
             }
         }
+
+        inPos = std::min (fadeLen, inPos + n);
 
         // queue : FDN 16 lignes, matrice de Hadamard (orthogonale) ; elle ne depend que de la piece
         const Set& a = src[0].sets[src[0].cur];
@@ -291,7 +303,7 @@ private:
                 t.n = 0;
                 const float amp = (float) (std::pow (beta, hits) / d);
                 for (int c : real)
-                    if (g[c] > 0.0f && t.n < 3) { t.ch[t.n] = c; t.g[t.n++] = amp * g[c]; }
+                    if (g[c] > 0.0f && t.n < kMaxPerTap) { t.ch[t.n] = c; t.g[t.n++] = amp * g[c]; }
             }
 
         // queue : meme depart, meme RT60 et meme energie totale que buildRoomBrir (HRTF en moins)

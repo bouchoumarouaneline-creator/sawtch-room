@@ -10,6 +10,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout SawtchPannerProcessor::creat
     // mono/stereo = objet ; tout format multicanal = bed (ambiance), sauf si l'utilisateur choisit OBJECT
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "bedMode", 2 }, "Bed Mode", true));
     sawtchui::addFloatParams (layout, sawtchui::kBedParams, 4, 2);
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "roomOnly", 2 }, "Room Only", false));
     return layout;
 }
 
@@ -33,6 +34,7 @@ SawtchPannerProcessor::SawtchPannerProcessor()
     pBedEl = apvts.getRawParameterValue ("bedElevation");
     pBedDist = apvts.getRawParameterValue ("bedDistance");
     pBedMix = apvts.getRawParameterValue ("bedRoomMix");
+    pRoomOnly = apvts.getRawParameterValue ("roomOnly");
 
     hrtfOk = hrtfBase.loadFromMemory (HrtfData::hrtf_sadie_d2_48k_bin, (size_t) HrtfData::hrtf_sadie_d2_48k_binSize);
     jassert (hrtfOk);
@@ -56,6 +58,7 @@ SawtchPannerProcessor::~SawtchPannerProcessor()
 
 double SawtchPannerProcessor::getTailLengthSeconds() const
 {
+    if (pRoomOnly != nullptr && roomOnlyOn()) return 3.0;
     return (pMix != nullptr && (bedModeOn() ? pBedMix : pMix)->load() > 0.5f) ? 3.0 : 0.0;
 }
 
@@ -229,7 +232,7 @@ void SawtchPannerProcessor::processModes (juce::AudioBuffer<float>& buffer)
             copy.copyFrom (c, 0, out, c, 0, m);
         if (! bedRunning)
         {
-            bedMotion.restart();
+            bedMotion.restart (modeMix.isSmoothing());
             bedRunning = true;
         }
         const bool fading = modeMix.isSmoothing();
@@ -259,7 +262,11 @@ void SawtchPannerProcessor::processBedMode (juce::AudioBuffer<float>& buffer)
     const auto room = currentRoom (master);
     // bypass = reglages neutres : haut-parleurs, le bed ressort tel quel ; stereo, simple ecoute binaurale du bed
     const bool on = pBypass->load() < 0.5f;
-    bedMotion.setParams (on ? -pBedAz->load() : 0.0f, on ? pBedEl->load() : 0.0f, on ? pBedDist->load() : 1.0f,
+    if (roomOnlyOn())   // la salle seule, a 100 %, chaque canal depuis sa place ; bypass = silence (le son direct passe par les pistes)
+        bedMotion.setParams (0.0f, 0.0f, 1.0f, room.lx, room.ly, room.lz, room.alpha, on ? 1.0f : 0.0f,
+                             master.present && master.outputMode == 1, true);
+    else
+        bedMotion.setParams (on ? -pBedAz->load() : 0.0f, on ? pBedEl->load() : 0.0f, on ? pBedDist->load() : 1.0f,
                          room.lx, room.ly, room.lz, room.alpha, on ? pBedMix->load() * 0.01f : 0.0f,
                          master.present && master.outputMode == 1);
     const auto lv = bedMotion.process (buffer.getArrayOfWritePointers(), buffer.getNumSamples());
@@ -513,6 +520,11 @@ void SawtchPannerProcessor::processSpeakers (juce::AudioBuffer<float>& buffer)
 void SawtchPannerProcessor::publishNow (float level, float roomLevel)
 {
     const std::uint32_t flags = getTotalNumInputChannels() > 1 ? 2u : 0u;
+    if (roomOnlyOn())
+    {
+        registry.publish (slot, regId, 0.0f, 0.0f, 1.0f, level, roomLevel, 100.0f, flags);
+        return;
+    }
     const bool bed = bedModeOn();
     registry.publish (slot, regId, (bed ? pBedAz : pAz)->load(), (bed ? pBedEl : pEl)->load(), (bed ? pBedDist : pDist)->load(),
                       level, roomLevel, (bed ? pBedMix : pMix)->load(), flags);

@@ -7,6 +7,7 @@
 
 #include "PluginCommon.h"
 #include "BedCore.h"
+#include "BedMotion.h"
 #include "HeadphoneEQ.h"
 #include "LayoutUtil.h"
 #include "SharedRegistry.h"
@@ -31,7 +32,7 @@ public:
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.0; }
+    double getTailLengthSeconds() const override { return bedChannels > 0 && pRoomMix->load() > 0.0f ? 3.0 : 0.0; }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -54,6 +55,8 @@ private:
     sawtch::MasterInfo currentInfo() const;
     void scanPresets();
     void updateEq();
+    void processBed (juce::AudioBuffer<float>& buffer, int n);
+    void headphoneStage (float* l, float* r, int n);   // crossfeed + correction casque
 
     std::atomic<float>* pWidth = nullptr;
     std::atomic<float>* pLength = nullptr;
@@ -65,6 +68,10 @@ private:
     std::atomic<float>* pCorrection = nullptr;
     std::atomic<float>* pHpIndex = nullptr;
     std::atomic<float>* pXfeed = nullptr;
+    std::atomic<float>* pSpeakers = nullptr;
+    std::atomic<float>* pRoomMix = nullptr;
+    std::atomic<float>* pRoomCentre = nullptr;
+    std::atomic<float>* pRoomCeiling = nullptr;
 
     // Crossfeed (mode Stereo + Monitor uniquement) : une partie de chaque canal passe, filtree et retardee, dans l'autre oreille
     std::vector<float> xfBufL, xfBufR;
@@ -80,10 +87,20 @@ private:
     std::vector<float> bedL, bedR;
     std::vector<float> bedPanL, bedPanR;   // gains du mixdown stereo classique (par canal)
 
+    // Salle sur tout le mix multicanal, avant le casque ou les haut-parleurs (0 % = le mix passe tel quel)
+    sawtch::BedMotion mixRoom;
+
+    // Sortie haut-parleurs : meme format en sortie qu'en entree, tous les canaux passent tels quels
+    bool sameOut = false;      // l'hote a ouvert une sortie multicanal identique a l'entree
+    bool phonesIdle = true;    // le rendu casque est arrete (a remettre a zero avant de repartir)
+    float spkMix = 0.0f;       // 0 = casque (L/R), 1 = haut-parleurs ; fondu de 30 ms
+
     sawtch::Registry registry;
     double sampleRateHz = 48000.0;
-    float sL = 0.0f, sR = 0.0f;
-    std::atomic<float> meterL { 0.0f }, meterR { 0.0f };
+    static constexpr int kMaxOut = 16;
+    float meterHold[kMaxOut] = {};
+    std::atomic<float> meters[kMaxOut] = {};   // un vu-metre par canal de sortie
+    std::atomic<int> meterCount { 2 };
     std::atomic<std::int64_t> lastAudioMs { 0 };
 
     sawtch::StereoEq eq;
