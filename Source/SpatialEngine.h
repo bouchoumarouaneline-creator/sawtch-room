@@ -50,6 +50,7 @@ public:
         dLevel = 0.0f;
         rLevel = 0.0f;
         reqOn.store (false);
+        built = false;
         running.store (true);
         worker = std::thread ([this] { workerLoop(); });
     }
@@ -109,6 +110,11 @@ public:
 
     bool roomReady() const { return cur != nullptr; }
 
+    // Rendu hors-ligne (bounce/export plus rapide que le temps reel) : la piece est alors construite
+    // de facon synchrone dans process(), pour que le resultat soit identique a l'ecoute (et reproductible).
+    // Thread audio, a chaque bloc (l'hote dit si le rendu est hors-ligne).
+    void setOffline (bool isOffline) { offline.store (isOffline); }
+
     // Niveaux (RMS lisses, ~0..1) du dernier bloc : son direct (l'objet) et effet de salle (ce qui va dans le BED)
     float directLevel() const { return dLevel; }
     float roomLevel() const { return rLevel; }
@@ -129,8 +135,65 @@ public:
     }
 
 private:
+    // vrai si la BRIR courante ne correspond plus a la demande (position/piece ont bouge)
+    bool needsBuild (float az, float el, float dist, const RoomSpec& rs) const
+    {
+        if (! built)
+            return true;
+        float x0, y0, z0, x1, y1, z1;
+        HrtfSet::unitVector (az, el, x0, y0, z0);
+        HrtfSet::unitVector (bAz, bEl, x1, y1, z1);
+        const float dot = std::min (1.0f, std::max (-1.0f, x0 * x1 + y0 * y1 + z0 * z1));
+        const float angleDeg = std::acos (dot) * 57.29578f;
+        const bool sameRoom = std::abs (rs.lx - bRs.lx) < 0.05f * bRs.lx && std::abs (rs.ly - bRs.ly) < 0.05f * bRs.ly
+                              && std::abs (rs.lz - bRs.lz) < 0.05f * bRs.lz && std::abs (rs.alpha - bRs.alpha) < 0.01f;
+        return ! (sameRoom && angleDeg < 1.5f && std::abs (dist - bDist) < 0.03f * std::max (1.0f, dist));
+    }
+
+    RoomSpec requestedRoom() const
+    {
+        RoomSpec rs;
+        rs.lx = reqLx.load (std::memory_order_relaxed);
+        rs.ly = reqLy.load (std::memory_order_relaxed);
+        rs.lz = reqLz.load (std::memory_order_relaxed);
+        rs.alpha = reqAlpha.load (std::memory_order_relaxed);
+        return rs;
+    }
+
+    // Construit la BRIR demandee et la depose dans `incoming` (thread de fond OU thread audio en hors-ligne)
+    void buildRequested (float az, float el, float dist, const RoomSpec& rs)
+    {
+        Brir b = buildRoomBrir (*set, rs.lx, rs.ly, rs.lz, rs.alpha, az, el, dist);
+        auto* c = new PartitionedConvolver();
+        c->setIR (b.L, b.R);
+        incoming.store (c, std::memory_order_release);
+        built = true;
+        bAz = az; bEl = el; bDist = dist; bRs = rs;
+    }
+
+    // Hors-ligne : on attend la fin d'un eventuel travail du thread de fond, puis on construit ici.
+    // (autorise : en rendu hors-ligne, il n'y a pas de contrainte temps reel)
+    void offlineSync()
+    {
+        if (! reqOn.load (std::memory_order_acquire))
+            return;
+        while (workerBusy.load())
+            std::this_thread::sleep_for (std::chrono::milliseconds (1));
+        const float az = reqAz.load (std::memory_order_relaxed);
+        const float el = reqEl.load (std::memory_order_relaxed);
+        const float dist = reqDist.load (std::memory_order_relaxed);
+        const RoomSpec rs = requestedRoom();
+        if (incoming.load (std::memory_order_acquire) != nullptr)
+            return;  // une piece attend deja d'etre installee (apres le fondu en cours)
+        if (needsBuild (az, el, dist, rs))
+            buildRequested (az, el, dist, rs);
+    }
+
     void chunk (const float* inL, const float* inR, float* outL, float* outR, int m)
     {
+        if (offline.load())
+            offlineSync();
+
         // nouveau convolueur disponible ? (uniquement si aucun fondu n'est en cours)
         if (old == nullptr)
         {
@@ -207,46 +270,27 @@ private:
 
     void workerLoop()
     {
-        bool built = false;
-        float bAz = 0, bEl = 0, bDist = 0;
-        RoomSpec bRs;
-
         while (running.load())
         {
             std::this_thread::sleep_for (std::chrono::milliseconds (5));
             delete trash.exchange (nullptr);
 
-            if (! reqOn.load (std::memory_order_acquire)) continue;
+            if (! reqOn.load()) continue;
+            workerBusy.store (true);  // (seq_cst) d'abord "occupe", ensuite on regarde le mode hors-ligne
+            if (offline.load())
+            {
+                workerBusy.store (false);  // le thread audio construit lui-meme
+                continue;
+            }
             const float az = reqAz.load (std::memory_order_relaxed);
             const float el = reqEl.load (std::memory_order_relaxed);
             const float dist = reqDist.load (std::memory_order_relaxed);
-            RoomSpec rs;
-            rs.lx = reqLx.load (std::memory_order_relaxed);
-            rs.ly = reqLy.load (std::memory_order_relaxed);
-            rs.lz = reqLz.load (std::memory_order_relaxed);
-            rs.alpha = reqAlpha.load (std::memory_order_relaxed);
+            const RoomSpec rs = requestedRoom();
 
-            if (built)
-            {
-                float x0, y0, z0, x1, y1, z1;
-                HrtfSet::unitVector (az, el, x0, y0, z0);
-                HrtfSet::unitVector (bAz, bEl, x1, y1, z1);
-                const float dot = std::min (1.0f, std::max (-1.0f, x0 * x1 + y0 * y1 + z0 * z1));
-                const float angleDeg = std::acos (dot) * 57.29578f;
-                const bool sameRoom = std::abs (rs.lx - bRs.lx) < 0.05f * bRs.lx && std::abs (rs.ly - bRs.ly) < 0.05f * bRs.ly
-                                      && std::abs (rs.lz - bRs.lz) < 0.05f * bRs.lz && std::abs (rs.alpha - bRs.alpha) < 0.01f;
-                if (sameRoom && angleDeg < 1.5f && std::abs (dist - bDist) < 0.03f * std::max (1.0f, dist))
-                    continue;
-            }
-            if (incoming.load (std::memory_order_acquire) != nullptr)
-                continue;  // le thread audio n'a pas encore pris la precedente
-
-            Brir b = buildRoomBrir (*set, rs.lx, rs.ly, rs.lz, rs.alpha, az, el, dist);
-            auto* c = new PartitionedConvolver();
-            c->setIR (b.L, b.R);
-            incoming.store (c, std::memory_order_release);
-            built = true;
-            bAz = az; bEl = el; bDist = dist; bRs = rs;
+            if (incoming.load() == nullptr  // le thread audio a pris la precedente
+                && needsBuild (az, el, dist, rs))
+                buildRequested (az, el, dist, rs);
+            workerBusy.store (false);
         }
     }
 
@@ -273,6 +317,12 @@ private:
     std::atomic<float> reqAz { 0.0f }, reqEl { 0.0f }, reqDist { 1.5f };
     std::atomic<float> reqLx { 8.0f }, reqLy { 6.0f }, reqLz { 3.2f }, reqAlpha { 0.22f };
     std::atomic<bool> reqOn { false };
+    std::atomic<bool> offline { false };
+    std::atomic<bool> workerBusy { false };
+    // etat de la derniere BRIR construite (un seul constructeur a la fois : thread de fond OU audio hors-ligne)
+    bool built = false;
+    float bAz = 0, bEl = 0, bDist = 0;
+    RoomSpec bRs;
     std::atomic<bool> running { false };
     std::thread worker;
 };
