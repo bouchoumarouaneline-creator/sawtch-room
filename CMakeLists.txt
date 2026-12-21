@@ -93,3 +93,14 @@ target_link_libraries(SawtchPanner PRIVATE SawtchHrtfData)
 # 2) SAWTCH 8D ROOM : sur le bus master
 sawtch_add_plugin(SawtchRoom8D "SAWTCH 8D ROOM" Smst MasterProcessor.cpp "Fx")
 target_link_libraries(SawtchRoom8D PRIVATE SawtchHrtfData)
+
+# ---- SAWTCH ADM RENDERER : outil en ligne de commande, hors-ligne (ADM BWF -> binaural).
+#      Pas dans le build par defaut :  cmake --build build --target sawtch_adm
+add_executable(sawtch_adm EXCLUDE_FROM_ALL tools/adm/sawtch_adm.cpp)
+target_include_directories(sawtch_adm PRIVATE Source)
+target_compile_features(sawtch_adm PRIVATE cxx_std_17)
+find_package(Threads REQUIRED)
+target_link_libraries(sawtch_adm PRIVATE Threads::Threads)
+if(MSVC)
+    target_compile_definitions(sawtch_adm PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
+endif()
