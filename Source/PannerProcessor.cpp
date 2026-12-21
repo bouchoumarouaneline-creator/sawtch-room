@@ -58,7 +58,11 @@ bool SawtchPannerProcessor::isBusesLayoutSupported (const BusesLayout& layouts) 
     const bool inSimple = in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo();
     if (out == juce::AudioChannelSet::stereo())
         return inSimple || sawtchlay::isBed (in);   // objet -> binaural, ou bed (5.1/7.1/7.1.4) -> binaural
-    return inSimple && sawtchlay::isBed (out);      // objet -> haut-parleurs (VBAP)
+    if (! sawtchlay::isBed (out))
+        return false;
+    // objet -> haut-parleurs (VBAP) ; ou insert sur une piste multicanal : meme layout en entree et en sortie
+    // (Nuendo demande 7.1.4 -> 7.1.4), L/R = l'objet, les autres canaux du bed sont conserves
+    return inSimple || in == out;
 }
 
 void SawtchPannerProcessor::updateTrackProperties (const TrackProperties& properties)
@@ -130,6 +134,8 @@ void SawtchPannerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     {
         if (! hrtfOk || ! sawtchlic::License::get().isValid())
         {
+            if (numIn > 2 && numIn == getTotalNumOutputChannels())
+                return;                                        // meme layout : le bed passe tel quel
             for (int c = 2; c < buffer.getNumChannels(); ++c)
                 buffer.clear (c, 0, n);
             if (numIn <= 2 && buffer.getNumChannels() > 1 && numIn == 1)
@@ -262,6 +268,7 @@ void SawtchPannerProcessor::processSpeakers (juce::AudioBuffer<float>& buffer)
     // l'interface utilise + = droite ; la HRTF/VBAP utilise + = gauche
     const float az = -pAz->load(), el = pEl->load();
     const bool stereoIn = nIn > 1;
+    const bool keepBed = nIn > 2 && nIn == nOut;   // insert sur piste multicanal : L/R = objet, le reste est conserve
     const float spread = 30.0f;
     vbap.gains (stereoIn ? az + spread : az, el, tgtGA);
     if (stereoIn)
@@ -290,8 +297,11 @@ void SawtchPannerProcessor::processSpeakers (juce::AudioBuffer<float>& buffer)
         for (int c = 0; c < nOut; ++c)
         {
             float* o = buffer.getWritePointer (c) + start;
+            const bool keep = keepBed && c >= 2;   // o contient encore le signal d'origine du canal
             if (bypass)
             {
+                if (keep)
+                    continue;
                 for (int i = 0; i < m; ++i)
                     o[i] = (c == 0) ? inL[(size_t) i] : (c == 1 ? inR[(size_t) i] : 0.0f);
                 continue;
@@ -305,7 +315,8 @@ void SawtchPannerProcessor::processSpeakers (juce::AudioBuffer<float>& buffer)
                 if (stereoIn)
                 {
                     const float gb = b0 + (b1 - b0) * t;
-                    o[i] = stereoNorm * (ga * inL[(size_t) i] + gb * inR[(size_t) i]);
+                    const float v = stereoNorm * (ga * inL[(size_t) i] + gb * inR[(size_t) i]);
+                    o[i] = keep ? o[i] + v : v;
                 }
                 else
                     o[i] = ga * inL[(size_t) i];

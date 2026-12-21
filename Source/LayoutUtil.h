@@ -9,11 +9,11 @@
 namespace sawtchlay
 {
 
-// vrai pour un bed/layout haut-parleurs gere : 5.1, 7.1, 7.1.2, 7.1.4 (pas d'ambisonique, pas de canaux "discrets")
+// vrai pour un bed/layout haut-parleurs gere : 5.1, 7.1, 7.0.2, 7.1.2, 7.0.4, 7.1.4 (pas d'ambisonique, pas de canaux "discrets")
 inline bool isBed (const juce::AudioChannelSet& s)
 {
     const int n = s.size();
-    return (n == 6 || n == 8 || n == 10 || n == 12) && s.getAmbisonicOrder() < 0 && ! s.isDiscreteLayout();
+    return (n == 6 || (n >= 8 && n <= 12)) && s.getAmbisonicOrder() < 0 && ! s.isDiscreteLayout();
 }
 
 // angle de chaque canal (convention SOFA : + = gauche). Type inconnu -> position du layout standard de meme taille.
