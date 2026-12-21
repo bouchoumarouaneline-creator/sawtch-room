@@ -1,0 +1,14 @@
+SAWTCH ROOM (SAWTCH PANNER and SAWTCH 8D ROOM)
+Copyright (c) 2026 Marouane Bouchou / SAWTCH. All rights reserved.
+
+This software, including its source code, user interface, DSP algorithms and
+bundled data, is proprietary and confidential. No licence is granted to use,
+copy, modify, merge, publish, distribute, sublicense, reverse engineer,
+decompile or sell this software or any part of it, in source or binary form,
+without the prior written permission of the copyright holder.
+
+Third-party components (JUCE, SADIE HRTF data, headphone correction data) are
+subject to their own licences and remain the property of their respective
+owners.
+
+Contact: m.bouchou@marouanebouchou.com
