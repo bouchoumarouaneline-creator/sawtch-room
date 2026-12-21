@@ -92,3 +92,4 @@ target_link_libraries(SawtchPanner PRIVATE SawtchHrtfData)
 
 # 2) SAWTCH 8D ROOM : sur le bus master
 sawtch_add_plugin(SawtchRoom8D "SAWTCH 8D ROOM" Smst MasterProcessor.cpp "Fx")
+target_link_libraries(SawtchRoom8D PRIVATE SawtchHrtfData)
