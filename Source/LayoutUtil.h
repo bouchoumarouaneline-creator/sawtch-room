@@ -54,4 +54,14 @@ inline std::vector<sawtch::SpeakerDef> speakersFor (const juce::AudioChannelSet&
     return v;
 }
 
+// nom court du format pour l'interface : "Mono", "Stereo", "5.1", "7.1", "7.1.4"...
+inline juce::String formatName (const juce::AudioChannelSet& s)
+{
+    if (s.size() == 1) return "Mono";
+    if (s.size() == 2) return "Stereo";
+    int flat = 0, lfe = 0, top = 0;
+    for (auto& d : speakersFor (s))
+        ++(d.lfe ? lfe : (d.el > 30.0f ? top : flat));
+    return juce::String (flat) + "." + juce::String (lfe) + (top > 0 ? "." + juce::String (top) : juce::String());
+}
 }  // namespace sawtchlay

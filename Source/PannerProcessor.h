@@ -11,6 +11,7 @@
 #include "PluginCommon.h"
 #include "SharedRegistry.h"
 #include "SpatialEngine.h"
+#include "SpeakerRoom.h"
 #include "WebEditor.h"
 
 class SawtchPannerProcessor : public juce::AudioProcessor,
@@ -72,15 +73,19 @@ private:
     sawtch::Delay dryDelayL, dryDelayR;
     bool hrtfOk = false;
 
-    // multicanal : objet -> haut-parleurs (VBAP) quand la piste est 5.1/7.1/7.1.4 ; bed en entree -> binaural
+    // multicanal : objet -> haut-parleurs (VBAP) quand la piste est 5.1/7.1/7.1.4 ;
+    // bed en entree et sortie stereo : L/R = l'objet (binaural), les autres canaux = haut-parleurs virtuels fixes
     void processSpeakers (juce::AudioBuffer<float>& buffer);
-    void processBed (juce::AudioBuffer<float>& buffer);
+    sawtch::SpatialEngine::RoomSpec currentRoom (const sawtch::MasterInfo& master) const;
+    sawtch::SpeakerRoom speakerRoom;
+    sawtch::Delay bedDelayL, bedDelayR;
+    float airCut = 20000.0f, airL = 0.0f, airR = 0.0f;
     sawtch::VbapRenderer vbap;
     sawtch::BedBinaural bedBinaural;
     int speakerChannels = 0, bedChannels = 0;
     float curGA[16] = {}, curGB[16] = {}, tgtGA[16] = {}, tgtGB[16] = {};
     bool gainsInit = false;
-    std::vector<float> bedL, bedR;
+    std::vector<float> bedL, bedR, bedZero, roomIn;
 
     int maxBlock = 512;
     double sampleRateHz = 48000.0;
