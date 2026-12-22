@@ -107,6 +107,11 @@ SawtchWebEditor::SawtchWebEditor (juce::AudioProcessor& p, juce::AudioProcessorV
             auto xml = state.copyState().createXml();
             done (juce::var ((xml != nullptr && xml->writeTo (file) ? "ok|" : "err|") + name));
         })
+        .withNativeFunction ("distUpdate", [&state] (const juce::Array<juce::var>&, juce::WebBrowserComponent::NativeFunctionCompletion done)
+        {
+            state.state.setProperty ("distLaw", 2, nullptr);   // projet d'avant : l'utilisateur choisit le nouveau niveau de distance
+            done (juce::var (true));
+        })
         .withNativeFunction ("presetLoad", [role, &state] (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion done)
         {
             const auto name = args.isEmpty() ? juce::String() : cleanName (args[0].toString());

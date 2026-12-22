@@ -127,6 +127,11 @@ private:
     int maxBlock = 512;
     double sampleRateHz = 48000.0;
     std::vector<float> inL, inR, dryL, dryR, outL, outR;
+    // version de la loi de distance (DistanceLaw), gardee dans le projet : un projet d'avant garde son son
+    static constexpr int kDistanceLaw = 2;
+    std::atomic<int> distLaw { kDistanceLaw };
+    void readDistanceLaw() { distLaw.store ((int) apvts.state.getProperty ("distLaw", 1)); }
+    juce::SmoothedValue<float> srcGain;
     juce::SmoothedValue<float> wet, stW, stPan, stGain;   // stW : 0 binaural .. 1 stereo (mixdown simple)
 
     // registre partage

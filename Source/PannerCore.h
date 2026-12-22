@@ -181,6 +181,22 @@ struct HrtfSet
 };
 
 // ---------------------------------------------------------------------------------------------
+// Loi de distance (inverse du carre) : L = L1 - 20 log10 (d / d1), soit -6 dB a chaque doublement.
+//   version 1 (projets d'avant) : d1 = 1 m, aigus tres attenues au loin
+//   version 2 : d1 = 2.5 m, la valeur de depart du bouton : une piste garde son niveau quand on ajoute le plugin.
+//               +6 dB au plus (atteint a 1.25 m) ; plus pres, c'est la salle qui baisse : le rapport direct / salle reste celui de la loi.
+//               aigus : environ 1 dB a 8 kHz pour 12 m, l'ordre de grandeur de l'air reel
+// ---------------------------------------------------------------------------------------------
+struct DistanceLaw
+{
+    static constexpr float kRef = 2.5f, kNear = 1.25f;
+    // gain de la source (son direct ET salle) ; le 1/d reste applique par les moteurs
+    static float source (int version, float dist) { return version < 2 ? 1.0f : kRef * std::min (1.0f, std::max (dist, 0.25f) / kNear); }
+    static float air (int version) { return version < 2 ? 0.35f : 0.06f; }
+    static float cutoff (float dist, float air) { return std::max (3500.0f, std::min (20000.0f, 20000.0f / (1.0f + air * std::max (0.0f, dist - 1.0f)))); }
+};
+
+// ---------------------------------------------------------------------------------------------
 // Panneur binaural : 1 entree mono -> 2 sorties (gauche, droite)
 //   - la direction (azimut, elevation) est lissee dans l'espace des vecteurs (pas de saut a +-180)
 //   - on prend la HRIR mesuree la plus proche ; si elle change, fondu enchaine sur le bloc
@@ -217,8 +233,11 @@ public:
         HrtfSet::unitVector (azDeg, elDeg, tx, ty, tz);
         tGain = 1.0f / std::max (distM, 0.25f);
         // absorption de l'air : plus la source est loin, plus les aigus disparaissent (1 m = aucun filtre, ~12 m = ~4 kHz)
-        tCut = std::max (3500.0f, std::min (20000.0f, 20000.0f / (1.0f + 0.35f * std::max (0.0f, distM - 1.0f))));
+        tCut = DistanceLaw::cutoff (distM, air);
     }
+
+    // absorption de l'air (DistanceLaw::air) ; a appeler avant setTarget
+    void setAir (float amount) { air = amount; }
 
     // n peut etre > maxBlock : on decoupe
     void process (const float* in, float* outL, float* outR, int n)
@@ -338,7 +357,7 @@ private:
 
     float tx = 1.0f, ty = 0.0f, tz = 0.0f, tGain = 1.0f;  // cible
     float cx = 1.0f, cy = 0.0f, cz = 0.0f, gain = 1.0f;   // etat lisse
-    float tCut = 20000.0f, cut = 20000.0f, lpL = 0.0f, lpR = 0.0f;
+    float air = 0.35f, tCut = 20000.0f, cut = 20000.0f, lpL = 0.0f, lpR = 0.0f;
     int currentK = -1;
     bool first = true;
 };

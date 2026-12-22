@@ -95,6 +95,9 @@ public:
         }
     }
 
+    // absorption de l'air (DistanceLaw::air)
+    void setAir (float amount) { airAmount = amount; direct.setAir (amount); }
+
     // haut-parleurs qui recoivent la salle (sortie haut-parleurs) : centre (dialogue) et plafond peuvent en etre exclus
     void setRoomSpeakers (bool centre, bool ceiling)
     {
@@ -155,7 +158,7 @@ private:
         const float g = dryTarget / dist;
 
         // absorption de l'air, sur une copie (memes lois que l'objet)
-        const float cut = std::max (3500.0f, std::min (20000.0f, 20000.0f / (1.0f + 0.35f * std::max (0.0f, dist - 1.0f))));
+        const float cut = DistanceLaw::cutoff (dist, airAmount);
         air = first ? cut : air + smooth * (cut - air);
         const float k = air < 17000.0f ? std::exp (-6.2831853f * air / (float) fs) : 0.0f;
 
@@ -301,7 +304,7 @@ private:
     int nCh = 0, nBus = 0, maxBlock = 512, lat = 0, rigHold = 0;
     bool binaural = false, hasTop = false, first = true;
     float rot = 0.0f, lift = 0.0f, dist = 1.0f, smooth = 1.0f, dryTarget = 1.0f, dryGain = 1.0f;
-    float gains[kMax][kMax] = {}, lp[kMax] = {}, air = 20000.0f;
+    float gains[kMax][kMax] = {}, lp[kMax] = {}, air = 20000.0f, airAmount = 0.35f;
     float busGain[kMax], busTarget[kMax];   // part de la salle envoyee a chaque haut-parleur
     float foldL[kMax][2] = {}, foldR[kMax][2] = {}, lfeGain = 1.0f, stTarget = 0.0f, stMix = 0.0f;
 };

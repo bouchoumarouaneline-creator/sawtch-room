@@ -84,6 +84,9 @@ public:
         spread = std::max (0.0f, std::min (80.0f, spreadDeg));
     }
 
+    // absorption de l'air (DistanceLaw::air), avant setParams
+    void setAir (float amount) { panner.setAir (amount); panner2.setAir (amount); }
+
     // Thread audio, a chaque bloc. azSofa : +90 = gauche. mix : 0..1 (0 = pas de salle)
     void setParams (float azSofa, float elDeg, float distM, const RoomSpec& room, float mix)
     {

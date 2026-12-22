@@ -41,6 +41,7 @@ SawtchPannerProcessor::SawtchPannerProcessor()
     hrtfOk = hrtfBase.loadFromMemory (HrtfData::hrtf_sadie_d2_48k_bin, (size_t) HrtfData::hrtf_sadie_d2_48k_binSize);
     jassert (hrtfOk);
 
+    apvts.state.setProperty ("distLaw", kDistanceLaw, nullptr);
     regId = sawtch::Registry::makeId();
     slot = registry.acquire (regId);
     trackName = "Object " + juce::String (slot + 1);
@@ -206,6 +207,8 @@ void SawtchPannerProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     wet.setCurrentAndTargetValue (pBypass->load() > 0.5f ? 0.0f : 1.0f);
     stW.reset (sampleRate, 0.03);   stW.setCurrentAndTargetValue (0.0f);
     stPan.reset (sampleRate, 0.02); stPan.setCurrentAndTargetValue (0.0f);
+    srcGain.reset (sampleRate, 0.02);
+    srcGain.setCurrentAndTargetValue (sawtch::DistanceLaw::source (distLaw, pDist->load()));
     stGain.reset (sampleRate, 0.02); stGain.setCurrentAndTargetValue (1.0f);
     speakerChannels = bedChannels = 0;
     gainsInit = false;
@@ -431,6 +434,7 @@ void SawtchPannerProcessor::processBedMode (juce::AudioBuffer<float>& buffer)
     const auto room = currentRoom (master);
     // bypass = reglages neutres : haut-parleurs, le bed ressort tel quel ; stereo, simple ecoute binaurale du bed
     const bool on = pBypass->load() < 0.5f;
+    bedMotion.setAir (sawtch::DistanceLaw::air (distLaw));   // reference du bed : 1 m, sa valeur de depart
     if (roomOnlyOn())   // la salle seule, a 100 %, chaque canal depuis sa place ; bypass = silence (le son direct passe par les pistes)
         bedMotion.setParams (0.0f, 0.0f, 1.0f, room.lx, room.ly, room.lz, room.alpha, on ? 1.0f : 0.0f,
                              master.present && master.outputMode == 1, true);
@@ -483,14 +487,20 @@ void SawtchPannerProcessor::processBinaural (juce::AudioBuffer<float>& buffer, b
     // l'interface utilise + = droite ; la HRTF (SOFA) utilise + = gauche
     engine.setOffline (isNonRealtime());  // bounce/export : la salle est construite en synchrone (resultat reproductible)
     engine.setStereo (stereoIn, 30.0f);
-    engine.setParams (-az, el, dist, room, mix);
+    const int law = distLaw.load();
+    float inRoom = dist;   // la salle garde l'objet entre ses murs
+    if (law > 1 && mix > 0.001f) inRoom = juce::jmin (dist, sawtch::wallDistance (room.lx, room.ly, room.lz, -az, el));
+    const float eff = mix > 0.001f ? sawtch::fitDistance (room.lx, room.ly, room.lz, -az, el, inRoom) : dist;
+    srcGain.setTargetValue (sawtch::DistanceLaw::source (law, eff));
+    engine.setAir (sawtch::DistanceLaw::air (law));
+    engine.setParams (-az, el, inRoom, room, mix);
     wet.setTargetValue (pBypass->load() > 0.5f ? 0.0f : 1.0f);
 
     // Mixdown choisi sur le 8D ROOM : 0 = binaural (HRTF + salle), 1 = stereo classique (pan a puissance constante)
     const bool stereoMode = master.present && master.outputMode == 1;
     stW.setTargetValue (stereoMode ? 1.0f : 0.0f);
     stPan.setTargetValue (std::sin (juce::degreesToRadians (az)));        // + = droite, devant/derriere replies
-    stGain.setTargetValue (1.0f / juce::jmax (dist, 0.25f));
+    stGain.setTargetValue (sawtch::DistanceLaw::source (law, dist) / juce::jmax (dist, 0.25f));
     const bool needBinaural = ! (stW.getTargetValue() > 0.5f && ! stW.isSmoothing());
 
     double sumIn = 0.0, sumOL = 0.0, sumOR = 0.0;
@@ -513,8 +523,9 @@ void SawtchPannerProcessor::processBinaural (juce::AudioBuffer<float>& buffer, b
         {
             const float l = chL[i];
             const float r = stereoIn ? chR[i] : l;
-            inL[(size_t) i] = l;
-            inR[(size_t) i] = r;
+            const float src = srcGain.getNextValue();
+            inL[(size_t) i] = src * l;
+            inR[(size_t) i] = src * r;
             dryL[(size_t) i] = dryDelayL.process (l);
             dryR[(size_t) i] = dryDelayR.process (r);
             const float mo = 0.5f * (l + r);
@@ -584,17 +595,22 @@ void SawtchPannerProcessor::processSpeakers (juce::AudioBuffer<float>& buffer)
         return;
     }
     // l'interface utilise + = droite ; la HRTF/VBAP utilise + = gauche
-    const float az = -pAz->load(), el = pEl->load(), dist = pDist->load();
+    const float az = -pAz->load(), el = pEl->load();
+    float dist = pDist->load();
     const float mix = pMix->load() * 0.01f;
     const auto room = currentRoom (registry.readMaster());
     const bool stereoIn = nIn > 1;
     const bool keepBed = nIn > 2 && nIn == nOut;   // insert sur piste multicanal : L/R = objet, le reste est conserve
     const float spread = 30.0f;
 
-    // distance : memes lois que le binaural (gain 1/d, reference 1 m, et absorption de l'air)
+    // distance : memes lois que le binaural (DistanceLaw : gain 1/d et absorption de l'air)
+    const int law = distLaw.load();
+    if (law > 1 && mix > 0.001f) dist = juce::jmin (dist, sawtch::wallDistance (room.lx, room.ly, room.lz, az, el));
     const float eff = mix > 0.001f ? sawtch::fitDistance (room.lx, room.ly, room.lz, az, el, dist) : dist;
-    const float distGain = 1.0f / juce::jmax (eff, 0.25f);
-    const float cutTarget = juce::jlimit (3500.0f, 20000.0f, 20000.0f / (1.0f + 0.35f * juce::jmax (0.0f, eff - 1.0f)));
+    const float source = sawtch::DistanceLaw::source (law, eff);
+    const float distGain = source / juce::jmax (eff, 0.25f);
+    const float cutTarget = sawtch::DistanceLaw::cutoff (eff, sawtch::DistanceLaw::air (law));
+    srcGain.setTargetValue (source);
     vbap.gains (stereoIn ? az + spread : az, el, tgtGA);
     if (stereoIn)
         vbap.gains (az - spread, el, tgtGB);
@@ -650,7 +666,7 @@ void SawtchPannerProcessor::processSpeakers (juce::AudioBuffer<float>& buffer)
             const float w = wet.getNextValue();
             inL[(size_t) i] *= w;
             inR[(size_t) i] *= w;
-            roomIn[(size_t) i] *= w;
+            roomIn[(size_t) i] *= w * srcGain.getNextValue();
             dryL[(size_t) i] *= 1.0f - w;
             dryR[(size_t) i] *= 1.0f - w;
         }
@@ -703,6 +719,7 @@ void SawtchPannerProcessor::publishNow (float level, float roomLevel)
 // thread message : signe de vie + position meme quand le DAW est arrete
 void SawtchPannerProcessor::timerCallback()
 {
+    readDistanceLaw();
     updateBedSlots();
     const bool audioAlive = sawtch::Registry::nowMs() - lastAudioMs.load (std::memory_order_relaxed) < 400;
     if (audioAlive)
@@ -752,7 +769,7 @@ void SawtchPannerProcessor::pushToUi (juce::WebBrowserComponent& web)
         format = in == out ? in : in + " > " + out;
     }
     const bool refresh = (uiTick++ % 30) == 0;
-    const juce::String trackKey = name + "|" + juce::String ((juce::int64) colour) + "|" + juce::String (channels) + "|" + format;
+    const juce::String trackKey = name + "|" + juce::String ((juce::int64) colour) + "|" + juce::String (channels) + "|" + format + "|" + juce::String (distLaw.load());
     if (trackKey != lastTrackKey || refresh)
     {
         lastTrackKey = trackKey;
@@ -777,6 +794,7 @@ void SawtchPannerProcessor::pushToUi (juce::WebBrowserComponent& web)
         for (auto& d : sawtchlay::speakersFor (getChannelLayoutOfBus (false, 0)))
             lift = lift || d.el > 30.0f;
         o->setProperty ("u", lift);
+        o->setProperty ("d", distLaw.load());
         o->setProperty ("x", lfeOut >= 0);   // la sortie a un canal LFE : bouton LFE actif
         web.emitEventIfBrowserIsVisible ("track", juce::var (o.get()));
     }
@@ -824,7 +842,9 @@ void SawtchPannerProcessor::setStateInformation (const void* data, int sizeInByt
         if (xml->hasTagName (apvts.state.getType()))
         {
             uiSize.load (*xml);
-            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+            apvts.replaceState (juce::ValueTree::fromXml (*xml));   // sans "distLaw" : projet d'avant la version 2
+            if (! apvts.state.hasProperty ("distLaw")) apvts.state.setProperty ("distLaw", 1, nullptr);
+            readDistanceLaw();
         }
 }
 

@@ -294,6 +294,20 @@ inline float fitDistance (float lx, float ly, float lz, float azSofa, float el, 
     return dist;
 }
 
+// Distance exacte du mur (moins 10 cm) dans cette direction. fitDistance avance par pas de 10 % : au-dela du mur, le niveau
+// oscillait quand on tournait le bouton. Limiter la distance ici avant le moteur la rend stable (fitDistance ne change alors plus rien).
+inline float wallDistance (float lx, float ly, float lz, float azSofa, float el)
+{
+    const float size[3] = { lx, ly, lz }, lis[3] = { 0.4f * lx, 0.5f * ly, std::min (1.2f, 0.5f * lz) };
+    float u[3];
+    HrtfSet::unitVector (azSofa, el, u[0], u[1], u[2]);
+    float d = 1000.0f;
+    for (int k = 0; k < 3; ++k)
+        if (std::abs (u[k]) > 1.0e-6f)
+            d = std::min (d, ((u[k] > 0.0f ? size[k] - 0.1f : 0.1f) - lis[k]) / u[k]);
+    return std::max (0.25f, 0.999f * d);
+}
+
 // Ligne a retard fixe (n echantillons)
 class Delay
 {

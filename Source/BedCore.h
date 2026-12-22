@@ -249,6 +249,8 @@ public:
         for (auto& p : panners) p.reset();
     }
 
+    void setAir (float amount) { for (auto& p : panners) p.setAir (amount); }
+
     // deplace un haut-parleur virtuel (lisse par le panneur) ; sans effet sur le LFE
     void setDirection (int channel, float az, float el, float dist)
     {
