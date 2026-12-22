@@ -46,13 +46,23 @@ SawtchMasterProcessor::SawtchMasterProcessor()
     presetDir.createDirectory();
     scanPresets();
     hrtfOk = hrtfBase.loadFromMemory (HrtfData::hrtf_sadie_d2_48k_bin, (size_t) HrtfData::hrtf_sadie_d2_48k_binSize);
-    registry.publishMaster (currentInfo());
+    masterId = (std::uint32_t) sawtch::Registry::makeId() | 1u;
+    lastInfo = currentInfo();
+    publishRoom (false);
     startTimerHz (10);
 }
 
 SawtchMasterProcessor::~SawtchMasterProcessor()
 {
     stopTimer();
+    registry.releaseMaster (masterId);
+}
+
+// plusieurs 8D ROOM dans le projet : un seul publie sa salle, le dernier que l'utilisateur a regle
+void SawtchMasterProcessor::publishRoom (bool force)
+{
+    if (registry.leadMaster (masterId, force))
+        registry.publishMaster (currentInfo());
 }
 
 bool SawtchMasterProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -92,6 +102,8 @@ void SawtchMasterProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
         mixRoom.prepare (spk, nullptr, sampleRate, maxBlock, 0);
         bedL.assign ((size_t) maxBlock, 0.0f);
         bedR.assign ((size_t) maxBlock, 0.0f);
+        foldL.assign ((size_t) maxBlock, 0.0f);
+        foldR.assign ((size_t) maxBlock, 0.0f);
         bedPanL.assign (spk.size(), 0.0f);
         bedPanR.assign (spk.size(), 0.0f);
         for (size_t c = 0; c < spk.size(); ++c)   // mixdown stereo classique : puissance constante selon l'azimut (+ = gauche)
@@ -106,6 +118,9 @@ void SawtchMasterProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     }
     sameOut = bedChannels > 0 && getChannelLayoutOfBus (false, 0) == getChannelLayoutOfBus (true, 0);
     spkMix = sameOut && pSpeakers->load() > 0.5f ? 1.0f : 0.0f;
+    binMix = (int) std::lround (pOutMode->load()) == 0 ? 1.0f : 0.0f;
+    binRunning = binMix > 0.0f;
+    binWarm = 0;
     phonesIdle = true;
     eq.prepare (sampleRate);
     xfLen = juce::jmax (1, (int) std::lround (sampleRate * 0.00025));   // ~0.25 ms (difference de trajet inter-aurale)
@@ -117,7 +132,11 @@ void SawtchMasterProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     xfGain.reset (sampleRate, 0.03);
     xfGain.setCurrentAndTargetValue (0.0f);
     eqSeq = 0;
-    lastEqKey = {};
+    {
+        const juce::ScopedLock sl (presetLock);
+        lastEqKey = {};
+    }
+    updateEq();   // la correction est prete des le premier bloc
 }
 
 void SawtchMasterProcessor::scanPresets()
@@ -156,8 +175,8 @@ void SawtchMasterProcessor::updateEq()
     sawtch::EqPreset preset;
     bool have = false;
     int version = 0;
+    const juce::ScopedLock sl (presetLock);   // appele par le timer et par prepareToPlay
     {
-        const juce::ScopedLock sl (presetLock);
         version = presetsVersion;
         if (active && idx - 1 < (int) presets.size())
         {
@@ -181,6 +200,7 @@ void SawtchMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     const int n = buffer.getNumSamples();
     if (n <= 0 || buffer.getNumChannels() < 2)
         return;
+    sawtchui::removeBadSamples (buffer, getTotalNumInputChannels());
     if (! sawtchlic::License::get().isValid())   // pas de licence : le son passe tel quel
         return;
 
@@ -209,7 +229,7 @@ void SawtchMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     meterCount.store (shown, std::memory_order_relaxed);
 
     lastAudioMs.store (sawtch::Registry::nowMs(), std::memory_order_relaxed);
-    registry.publishMaster (currentInfo());
+    publishRoom (false);
 }
 
 // Bed multicanal -> casque (binaural, ou mixdown stereo classique si "Stereo") sur L/R, ou -> haut-parleurs :
@@ -217,7 +237,7 @@ void SawtchMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 void SawtchMasterProcessor::processBed (juce::AudioBuffer<float>& buffer, int n)
 {
     const float target = sameOut && pSpeakers->load() > 0.5f ? 1.0f : 0.0f;
-    const bool binaural = (int) std::lround (pOutMode->load()) == 0;
+    const float binTarget = (int) std::lround (pOutMode->load()) == 0 ? 1.0f : 0.0f;
     mixRoom.setParams (0.0f, 0.0f, 1.0f, pLength->load(), pWidth->load(), pHeight->load(), pAbs->load(),
                        pBypass->load() < 0.5f ? pRoomMix->load() * 0.01f : 0.0f, false);
     mixRoom.setRoomSpeakers (pRoomCentre->load() > 0.5f, pRoomCeiling->load() > 0.5f);
@@ -240,17 +260,32 @@ void SawtchMasterProcessor::processBed (juce::AudioBuffer<float>& buffer, int n)
         if (phonesIdle)
         {
             phonesIdle = false;
+            binMix = binTarget;
+            binRunning = binTarget > 0.0f;
+            binWarm = 0;
             bed.reset();
             std::fill (xfBufL.begin(), xfBufL.end(), 0.0f);
             std::fill (xfBufR.begin(), xfBufR.end(), 0.0f);
             xfLpL = xfLpR = 0.0f;
         }
 
+        const bool wantBinaural = binTarget > 0.0f || binMix > 0.0f;
+        if (wantBinaural && ! binRunning)
+        {
+            bed.reset();   // pas de vieux son dans les HRTF
+            binWarm = (int) (sampleRateHz * 0.02);
+        }
+        binRunning = wantBinaural;
+        const float b0 = binMix, b1 = binWarm > 0 ? b0 : b0 + juce::jlimit (-maxStep, maxStep, binTarget - b0);
+        binMix = b1;
+        binWarm = juce::jmax (0, binWarm - m);
+
         for (int c = 0; c < bedChannels; ++c)
             ins[c] = buffer.getReadPointer (c) + start;
-        if (binaural)
+        const bool useBinaural = binRunning, useFold = b0 < 1.0f || b1 < 1.0f;
+        if (useBinaural)
             bed.process (ins, bedL.data(), bedR.data(), m);
-        else
+        if (useFold)
         {
             for (int i = 0; i < m; ++i)
             {
@@ -260,8 +295,14 @@ void SawtchMasterProcessor::processBed (juce::AudioBuffer<float>& buffer, int n)
                     a += ins[c][i] * bedPanL[(size_t) c];
                     b += ins[c][i] * bedPanR[(size_t) c];
                 }
-                bedL[(size_t) i] = a;
-                bedR[(size_t) i] = b;
+                foldL[(size_t) i] = a;
+                foldR[(size_t) i] = b;
+            }
+            for (int i = 0; i < m; ++i)
+            {
+                const float w = useBinaural ? b0 + (b1 - b0) * ((float) (i + 1) / (float) m) : 0.0f;
+                bedL[(size_t) i] = useBinaural ? w * bedL[(size_t) i] + (1.0f - w) * foldL[(size_t) i] : foldL[(size_t) i];
+                bedR[(size_t) i] = useBinaural ? w * bedR[(size_t) i] + (1.0f - w) * foldR[(size_t) i] : foldR[(size_t) i];
             }
         }
         headphoneStage (bedL.data(), bedR.data(), m);
@@ -322,7 +363,11 @@ void SawtchMasterProcessor::timerCallback()
         for (auto& v : meterHold) v = 0.0f;
         for (auto& v : meters) v.store (0.0f);
     }
-    registry.publishMaster (currentInfo());  // signe de vie + reglages meme quand le DAW est arrete
+    const auto info = currentInfo();
+    const bool touched = info.width != lastInfo.width || info.length != lastInfo.length || info.height != lastInfo.height
+                         || info.absorption != lastInfo.absorption || info.outputMode != lastInfo.outputMode;
+    lastInfo = info;
+    publishRoom (touched);  // signe de vie + reglages meme quand le DAW est arrete
     updateEq();
     if (++scanTick >= 50) { scanTick = 0; scanPresets(); }   // nouveaux fichiers AutoEq detectes (~5 s)
 }
@@ -358,6 +403,7 @@ void SawtchMasterProcessor::pushToUi (juce::WebBrowserComponent& web)
         d->setProperty ("l", o.level);
         d->setProperty ("r", o.roomLevel);
         d->setProperty ("m", o.roomMix);
+        d->setProperty ("g", (o.flags & 8u) ? 1 : 0);   // autre haut-parleur d'une piste deja comptee
         list.add (juce::var (d.get()));
     }
     web.emitEventIfBrowserIsVisible ("objects", juce::var (list));

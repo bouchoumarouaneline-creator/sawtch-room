@@ -42,7 +42,7 @@ SawtchPannerProcessor::SawtchPannerProcessor()
     regId = sawtch::Registry::makeId();
     slot = registry.acquire (regId);
     trackName = "Object " + juce::String (slot + 1);
-    trackColour = sawtchui::kPalette[(size_t) (slot < 0 ? 0 : slot) % 12];
+    trackColour = sawtchui::kPalette[(size_t) juce::jmax (0, slot.load()) % 12];
     registry.setName (slot, regId, trackName.toRawUTF8(), trackColour);
 
     setLatencySamples (sawtch::SpatialEngine::kLatency);
@@ -88,26 +88,58 @@ void SawtchPannerProcessor::updateTrackProperties (const TrackProperties& proper
     nameBedSlots();
 }
 
-void SawtchPannerProcessor::setupBedSlots (const juce::AudioChannelSet& set)
+// nouveau format de piste (vide = mono / stereo)
+void SawtchPannerProcessor::setBedLayout (const juce::AudioChannelSet& set)
 {
-    releaseBedSlots();
-    bedSpk = sawtchlay::speakersFor (set);
-    const int n = juce::jmin (16, (int) bedSpk.size());
-    for (int i = 0; i < n; ++i)
+    const juce::ScopedLock sl (trackLock);
+    if (set != bedSet)
     {
-        bedLabel[i] = juce::AudioChannelSet::getAbbreviatedChannelTypeName (set.getTypeOfChannel (i));
-        bedSlot[i] = i == 0 ? slot : registry.acquire (regId + (std::uint64_t) i);
+        releaseBedSlots();
+        bedSet = set;
+        const auto spk = sawtchlay::speakersFor (set);
+        bedCount = set.isDisabled() ? 0 : juce::jmin (16, (int) spk.size());
+        for (int i = 0; i < bedCount; ++i)
+        {
+            bedSpk[i] = spk[(size_t) i];
+            bedLabel[i] = juce::AudioChannelSet::getAbbreviatedChannelTypeName (set.getTypeOfChannel (i));
+        }
     }
-    bedPublished = n;
-    nameBedSlots();
+    updateBedSlots();
+}
+
+// Un objet par haut-parleur en mode BED seulement, et tant que les autres pistes gardent de la place ;
+// sinon la piste reste un seul objet.
+void SawtchPannerProcessor::updateBedSlots()
+{
+    const juce::ScopedLock sl (trackLock);
+    if (slot < 0)   // registre plein a l'ouverture : on reessaie
+    {
+        slot = registry.acquire (regId);
+        registry.setName (slot, regId, trackName.toRawUTF8(), trackColour);
+    }
+    const bool want = bedCount > 0 && slot >= 0 && bedModeOn() && ! roomOnlyOn();
+    if (bedPublished > 0)
+    {
+        if (! want || registry.freeSlots() < kTooFew)
+            releaseBedSlots();
+    }
+    else if (want && registry.freeSlots() >= bedCount - 1 + kKeepFree)
+    {
+        bedSlot[0] = slot.load();
+        for (int i = 1; i < bedCount; ++i)
+            bedSlot[i] = registry.acquire (regId + (std::uint64_t) i);
+        bedPublished = bedCount;
+        nameBedSlots();
+    }
 }
 
 void SawtchPannerProcessor::releaseBedSlots()
 {
-    bedPublished = 0;
-    for (int i = 1; i < 16; ++i)
-        if (bedSlot[i] >= 0) { registry.release (bedSlot[i], regId + (std::uint64_t) i); bedSlot[i] = -1; }
-    bedSlot[0] = -1;
+    const int n = bedPublished.exchange (0);
+    if (n == 0) return;
+    for (int i = 1; i < n; ++i)
+        registry.release (bedSlot[i], regId + (std::uint64_t) i);
+    registry.setName (slot, regId, trackName.toRawUTF8(), trackColour);
 }
 
 void SawtchPannerProcessor::nameBedSlots()
@@ -115,24 +147,31 @@ void SawtchPannerProcessor::nameBedSlots()
     for (int i = 0; i < bedPublished; ++i)
     {
         const juce::String nm = (trackName + " " + bedLabel[i]).substring (0, 30);
-        registry.setName (bedSlot[i], i == 0 ? regId : regId + (std::uint64_t) i, nm.toRawUTF8(), trackColour);
+        registry.setName (bedSlot[i], regId + (std::uint64_t) i, nm.toRawUTF8(), trackColour);
     }
 }
 
-// un objet par canal du bed, a la place du haut-parleur (tourne / monte avec les reglages BED)
-void SawtchPannerProcessor::publishBed()
+// un objet par canal du bed, a la place du haut-parleur (tourne / monte avec les reglages BED, comme le son : BedMotion)
+void SawtchPannerProcessor::publishBed (int count, float roomLevel)
 {
     const bool binaural = getTotalNumOutputChannels() == 2;
     bool hasTop = false;
-    for (int i = 0; i < bedPublished; ++i) hasTop = hasTop || bedSpk[(size_t) i].el > 30.0f;
+    int inRoom = 0;
+    for (int i = 0; i < count; ++i)
+    {
+        hasTop = hasTop || bedSpk[i].el > 30.0f;
+        inRoom += bedSpk[i].lfe ? 0 : 1;
+    }
+    roomLevel /= std::sqrt ((float) juce::jmax (1, inRoom));   // 8D ROOM additionne les puissances de tous les objets
     const float rot = pBedAz->load(), lift = (binaural || hasTop) ? pBedEl->load() : 0.0f, dist = pBedDist->load();
     const float mix = pBedMix->load();
-    for (int i = 0; i < bedPublished; ++i)
+    for (int i = 0; i < count; ++i)
     {
-        const auto& d = bedSpk[(size_t) i];
-        const float az = d.lfe ? 0.0f : juce::jlimit (-180.0f, 180.0f, -d.az + rot);   // interface : + = droite
+        const auto& d = bedSpk[i];
+        const float az = d.lfe ? 0.0f : std::remainder (rot - d.az, 360.0f);   // interface : + = droite ; fait le tour complet
         const float el = d.lfe ? -30.0f : juce::jlimit (-90.0f, 90.0f, d.el + lift);
-        registry.publish (bedSlot[i], i == 0 ? regId : regId + (std::uint64_t) i, az, el, dist, bedLv[i], 0.0f, mix, 4u);
+        registry.publish (bedSlot[i], regId + (std::uint64_t) i, az, el, dist, bedLv[i], d.lfe ? 0.0f : roomLevel, d.lfe ? 0.0f : mix,
+                          i == 0 ? 4u : 12u);   // bit2 = haut-parleur d'un bed, bit3 = pas le premier (une seule piste)
     }
 }
 
@@ -189,13 +228,8 @@ void SawtchPannerProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
                            sampleRate, maxBlock, sawtch::SpatialEngine::kLatency);
         modeCopy.setSize (juce::jmax (getTotalNumInputChannels(), getTotalNumOutputChannels()), maxBlock);
         bedRunning = fixedBedIdle = false;
-        setupBedSlots (getChannelLayoutOfBus (true, 0));
     }
-    else if (bedPublished > 0)
-    {
-        releaseBedSlots();
-        nameBedSlots();
-    }
+    setBedLayout (hasBedInput() && hrtfOk ? getChannelLayoutOfBus (true, 0) : juce::AudioChannelSet());
     modeMix.reset (sampleRate, 0.03);
     modeMix.setCurrentAndTargetValue (bedModeOn() ? 1.0f : 0.0f);
     // le chemin haut-parleurs n'a pas la latence du convolueur de salle
@@ -223,6 +257,7 @@ void SawtchPannerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
     if (buffer.getNumChannels() < 2)
         return;
+    sawtchui::removeBadSamples (buffer, numIn);
 
     if (getTotalNumOutputChannels() > 2 || numIn > 2)      // piste multicanal : chemins dedies
     {
@@ -592,7 +627,7 @@ void SawtchPannerProcessor::publishNow (float level, float roomLevel)
         return;
     }
     const bool bed = bedModeOn();
-    if (bed && bedPublished > 0) { publishBed(); return; }
+    if (const int n = bedPublished.load(); bed && n > 0) { publishBed (n, roomLevel); return; }
     registry.publish (slot, regId, (bed ? pBedAz : pAz)->load(), (bed ? pBedEl : pEl)->load(), (bed ? pBedDist : pDist)->load(),
                       level, roomLevel, (bed ? pBedMix : pMix)->load(), flags);
 }
@@ -600,6 +635,7 @@ void SawtchPannerProcessor::publishNow (float level, float roomLevel)
 // thread message : signe de vie + position meme quand le DAW est arrete
 void SawtchPannerProcessor::timerCallback()
 {
+    updateBedSlots();
     const bool audioAlive = sawtch::Registry::nowMs() - lastAudioMs.load (std::memory_order_relaxed) < 400;
     if (audioAlive)
     {

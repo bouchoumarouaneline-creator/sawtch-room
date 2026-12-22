@@ -235,6 +235,7 @@ public:
 
     void setCoeffs (const EqCoeffs& c)
     {
+        if (! fading && cur.c.n == 0 && cur.c.preamp == 1.0f && c.n == 0 && c.preamp == 1.0f) return;   // plat -> plat
         prev = cur;
         cur.c = c;
         cur.clear();

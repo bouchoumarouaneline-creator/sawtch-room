@@ -55,6 +55,7 @@ private:
     sawtch::MasterInfo currentInfo() const;
     void scanPresets();
     void updateEq();
+    void publishRoom (bool force);
     void processBed (juce::AudioBuffer<float>& buffer, int n);
     void headphoneStage (float* l, float* r, int n);   // crossfeed + correction casque
 
@@ -85,6 +86,10 @@ private:
     bool hrtfOk = false;
     int bedChannels = 0, maxBlock = 512;
     std::vector<float> bedL, bedR;
+    std::vector<float> foldL, foldR;
+    int binWarm = 0;           // echantillons a rendre en silence avant le fondu (les HRTF se remplissent)
+    bool binRunning = true;
+    float binMix = 1.0f;       // 1 = binaural, 0 = stereo classique ; fondu de 30 ms
     std::vector<float> bedPanL, bedPanR;   // gains du mixdown stereo classique (par canal)
 
     // Salle sur tout le mix multicanal, avant le casque ou les haut-parleurs (0 % = le mix passe tel quel)
@@ -96,6 +101,8 @@ private:
     float spkMix = 0.0f;       // 0 = casque (L/R), 1 = haut-parleurs ; fondu de 30 ms
 
     sawtch::Registry registry;
+    std::uint32_t masterId = 0;
+    sawtch::MasterInfo lastInfo;   // thread message : detecte un reglage touche par l'utilisateur
     double sampleRateHz = 48000.0;
     static constexpr int kMaxOut = 16;
     float meterHold[kMaxOut] = {};

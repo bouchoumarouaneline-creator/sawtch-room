@@ -78,7 +78,7 @@ namespace shm
     struct Block
     {
         std::atomic<std::uint32_t> version;
-        std::uint32_t reserved;
+        std::atomic<std::uint32_t> masterOwner;   // le 8D ROOM qui publie la salle (0 = aucun)
         Master master;
         Slot slots[kMaxObjects];
     };
@@ -167,6 +167,16 @@ public:
         return -1;
     }
 
+    // places encore disponibles (libres, ou abandonnees par un plugin disparu)
+    int freeSlots (std::int64_t now = nowMs()) const
+    {
+        if (! ok()) return 0;
+        int n = 0;
+        for (const auto& s : blk->slots)
+            if (s.owner.load() == 0 || now - s.heartbeat.load() > kStaleMs) ++n;
+        return n;
+    }
+
     void release (int slot, std::uint64_t id)
     {
         if (! valid (slot)) return;
@@ -232,6 +242,22 @@ public:
     }
 
     // ---------------------------------------------------------------- reglages master
+    // Un seul 8D ROOM impose sa salle, meme s'il y en a plusieurs dans le projet. force : l'utilisateur vient de toucher celui-ci.
+    // Renvoie vrai si ce master peut publier.
+    bool leadMaster (std::uint32_t id, bool force, std::int64_t now = nowMs())
+    {
+        if (! ok()) return false;
+        std::uint32_t cur = blk->masterOwner.load();
+        if (cur == id) return true;
+        if (! force && cur != 0 && now - blk->master.heartbeat.load() <= kStaleMs) return false;
+        return blk->masterOwner.compare_exchange_strong (cur, id);
+    }
+
+    void releaseMaster (std::uint32_t id)
+    {
+        if (ok()) blk->masterOwner.compare_exchange_strong (id, 0);
+    }
+
     void publishMaster (const MasterInfo& m, std::int64_t now = nowMs())
     {
         if (! ok()) return;

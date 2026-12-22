@@ -118,17 +118,23 @@ private:
     // registre partage
     sawtch::Registry registry;
     std::uint64_t regId = 0;
-    int slot = -1;
+    std::atomic<int> slot { -1 };
     // bed (5.1/7.1/7.1.4) en mode BED : un objet par canal dans le registre (canal 0 = slot principal)
-    int bedSlot[16] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
-    int bedPublished = 0;
+    // Places prises et rendues par updateBedSlots (jamais par le thread audio), sous trackLock.
+    static constexpr int kKeepFree = 32;   // un bed ne s'affiche en detail que s'il reste au moins ces places aux autres pistes
+    static constexpr int kTooFew = 12;     // en dessous (8D ROOM affiche 118 objets au plus), il redevient un seul objet
+    std::atomic<int> bedSlot[16];          // valides seulement si bedPublished > 0
+    std::atomic<int> bedPublished { 0 };
+    int bedCount = 0;                      // canaux du bed ouvert par le DAW (0 = mono / stereo)
+    juce::AudioChannelSet bedSet;
     float bedLv[16] = { 0 };
-    std::vector<sawtch::SpeakerDef> bedSpk;
+    sawtch::SpeakerDef bedSpk[16];
     juce::String bedLabel[16];
-    void setupBedSlots (const juce::AudioChannelSet& set);
+    void setBedLayout (const juce::AudioChannelSet& set);
+    void updateBedSlots();
     void releaseBedSlots();
     void nameBedSlots();
-    void publishBed();
+    void publishBed (int count, float roomLevel);
     juce::CriticalSection trackLock;
     juce::String trackName;
     juce::uint32 trackColour = 0xff66ff00u;

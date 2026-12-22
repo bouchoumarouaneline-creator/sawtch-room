@@ -61,6 +61,23 @@ inline float toMeter (float rms)
     return juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f);
 }
 
+// Un plugin voisin peut envoyer NaN / infini : sans ce filtre, la salle (reinjectee) resterait muette ou bruyante pour toujours.
+// Un son normal n'est jamais modifie.
+inline void removeBadSamples (juce::AudioBuffer<float>& buffer, int channels)
+{
+    const int n = buffer.getNumSamples();
+    for (int c = 0; c < juce::jmin (channels, buffer.getNumChannels()); ++c)
+    {
+        const float* x = buffer.getReadPointer (c);
+        int broken = 0;
+        for (int i = 0; i < n; ++i) broken |= (int) ! (std::abs (x[i]) < 1.0e6f);
+        if (broken == 0) continue;
+        float* w = buffer.getWritePointer (c);
+        for (int i = 0; i < n; ++i)
+            if (! (std::abs (w[i]) < 1.0e6f)) w[i] = 0.0f;
+    }
+}
+
 // Couleurs de secours quand le DAW ne donne pas la couleur de la piste
 inline constexpr juce::uint32 kPalette[12] = {
     0xffff8c1a, 0xff33b5ff, 0xffff4d6a, 0xffb266ff, 0xffffd24d, 0xff4dffd2,
