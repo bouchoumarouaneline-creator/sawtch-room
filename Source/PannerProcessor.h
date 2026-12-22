@@ -37,6 +37,9 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override;
 
+    // le bouton Bypass du DAW commande le parametre "bypass" (latence gardee, fondu sans clic)
+    juce::AudioProcessorParameter* getBypassParameter() const override { return apvts.getParameter ("bypass"); }
+
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram (int) override {}
@@ -104,6 +107,7 @@ private:
     bool lfeRunning = false;
     void processBedMode (juce::AudioBuffer<float>& buffer);
     void finishMeters (int numSamples);
+    void passDry (juce::AudioBuffer<float>& buffer);
     sawtch::BedMotion bedMotion;
     juce::SmoothedValue<float> modeMix;   // 0 = OBJECT .. 1 = BED
     juce::AudioBuffer<float> modeCopy;
@@ -147,14 +151,14 @@ private:
     void publishBed (int count, float roomLevel);
     juce::CriticalSection trackLock;
     juce::String trackName;
-    juce::uint32 trackColour = 0xff66ff00u;
+    juce::uint32 trackColour = 0xff8b88ffu;
     std::atomic<std::int64_t> lastAudioMs { 0 };
-    std::atomic<int> numInputsSeen { 1 };
 
     // niveaux (0..1 apres toMeter) lus par l'interface
     float sIn = 0.0f, sOutL = 0.0f, sOutR = 0.0f, sRoom = 0.0f;
     std::atomic<float> inMeter { 0.0f }, outMeterL { 0.0f }, outMeterR { 0.0f }, roomMeter { 0.0f };
 
+    sawtchui::WindowSize uiSize;   // gardee dans le projet
     juce::String lastTrackKey, lastMasterKey;
     int uiTick = 0;
 

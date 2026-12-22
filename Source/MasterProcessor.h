@@ -34,6 +34,9 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return bedChannels > 0 && pRoomMix->load() > 0.0f ? 3.0 : 0.0; }
 
+    // le bouton Bypass du DAW commande le parametre "bypass" (latence gardee, fondu sans clic)
+    juce::AudioProcessorParameter* getBypassParameter() const override { return apvts.getParameter ("bypass"); }
+
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram (int) override {}
@@ -117,6 +120,11 @@ private:
     juce::CriticalSection presetLock;
     std::vector<sawtch::EqPreset> presets;
     juce::StringArray presetNames;
+    juce::String presetFiles;      // noms + dates : on ne relit les fichiers que s'ils ont change
+    juce::String wantedPreset;     // casque choisi dans le projet : suivi par son nom, pas par son numero
+    void followPreset();
+    sawtchui::WindowSize uiSize;   // gardee dans le projet
+    bool scanned = false;
     int presetsVersion = 0, lastHpVersion = -1, scanTick = 0, uiTick = 0;
     juce::File presetDir;
     juce::String lastEqKey;

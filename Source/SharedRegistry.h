@@ -40,7 +40,7 @@ struct ObjectInfo  // copie locale (lecture)
     std::uint64_t id = 0;
     int slot = -1;
     char name[32] = { 0 };
-    std::uint32_t color = 0xff66ff00u;  // ARGB
+    std::uint32_t color = 0xff8b88ffu;  // ARGB
     float az = 0.0f, el = 0.0f, dist = 1.5f;  // convention interface : az + = droite
     float level = 0.0f;                       // niveau du son direct (l'objet), 0..1
     float roomLevel = 0.0f;                   // niveau de l'effet de salle produit par cet objet (va dans le BED), 0..1
@@ -156,7 +156,7 @@ public:
                     if (s.owner.compare_exchange_strong (cur, id))
                     {
                         s.heartbeat.store (now);
-                        s.color.store (0xff66ff00u);
+                        s.color.store (0xff8b88ffu);
                         s.flags.store (0);
                         s.az.store (0.0f); s.el.store (0.0f); s.dist.store (1.5f); s.level.store (0.0f); s.roomLevel.store (0.0f); s.roomMix.store (1.0f);
                         writeName (i, id, "");
@@ -296,7 +296,9 @@ private:
         if (s.owner.load() != id) return;
         s.nameSeq.fetch_add (1, std::memory_order_acq_rel);  // impair : ecriture en cours
         std::memset (s.name, 0, sizeof (s.name));
-        const std::size_t len = name ? std::min<std::size_t> (std::strlen (name), sizeof (s.name) - 1) : 0;
+        std::size_t len = name ? std::strlen (name) : 0;
+        if (len > sizeof (s.name) - 1)   // trop long : on coupe entre deux lettres, jamais au milieu (arabe, accents = plusieurs octets)
+            for (len = sizeof (s.name) - 1; len > 0 && (((unsigned char) name[len]) & 0xC0u) == 0x80u;) --len;
         if (len > 0) std::memcpy (s.name, name, len);
         s.nameSeq.fetch_add (1, std::memory_order_release);   // pair : termine
     }

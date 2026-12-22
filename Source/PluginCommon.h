@@ -2,6 +2,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <atomic>
 #include <cmath>
 #include "License.h"
 
@@ -80,6 +81,23 @@ inline void removeBadSamples (juce::AudioBuffer<float>& buffer, int channels)
             if (! (std::abs (w[i]) < 1.0e6f)) w[i] = 0.0f;
     }
 }
+
+// Taille de la fenetre, gardee avec le projet (0 = taille d'origine)
+struct WindowSize
+{
+    std::atomic<int> w { 0 }, h { 0 };
+    void save (juce::XmlElement& xml) const
+    {
+        if (w.load() <= 0 || h.load() <= 0) return;
+        xml.setAttribute ("uiW", w.load());
+        xml.setAttribute ("uiH", h.load());
+    }
+    void load (const juce::XmlElement& xml)
+    {
+        w.store (xml.getIntAttribute ("uiW", 0));
+        h.store (xml.getIntAttribute ("uiH", 0));
+    }
+};
 
 // Couleurs de secours quand le DAW ne donne pas la couleur de la piste
 inline constexpr juce::uint32 kPalette[12] = {

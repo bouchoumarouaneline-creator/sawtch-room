@@ -152,17 +152,12 @@ public:
             }
         }
         for (size_t i = 0; i < spks.size(); ++i) sum2 += out[i] * out[i];
-        if (sum2 < 1.0e-12f)  // cas degenere : haut-parleur le plus proche
+        if (sum2 < 1.0e-12f)  // pile au-dessus sans haut-parleur au plafond (5.1, 7.1) : part egale pour tous les plus proches
         {
-            int bestK = 0;
             float bestDot = -2.0f;
+            for (int k = 0; k < nReal; ++k) bestDot = std::max (bestDot, dot (s, vecs[(size_t) k]));
             for (int k = 0; k < nReal; ++k)
-            {
-                const float d = s.x * vecs[(size_t) k].x + s.y * vecs[(size_t) k].y + s.z * vecs[(size_t) k].z;
-                if (d > bestDot) { bestDot = d; bestK = k; }
-            }
-            out[real[(size_t) bestK]] = 1.0f;
-            return;
+                if (dot (s, vecs[(size_t) k]) > bestDot - 1.0e-3f) { out[real[(size_t) k]] = 1.0f; sum2 += 1.0f; }
         }
         const float norm = 1.0f / std::sqrt (sum2);
         for (size_t i = 0; i < spks.size(); ++i) out[i] *= norm;

@@ -13,6 +13,8 @@
 #include <optional>
 #include <vector>
 
+#include "PluginCommon.h"
+
 class SawtchWebEditor : public juce::AudioProcessorEditor,
                         private juce::Timer
 {
@@ -21,7 +23,7 @@ public:
 
     // role : "panner" ou "master" (transmis a la page HTML)
     SawtchWebEditor (juce::AudioProcessor& processor, juce::AudioProcessorValueTreeState& state,
-                     const juce::String& role, Tick onTick, int width, int height);
+                     const juce::String& role, Tick onTick, sawtchui::WindowSize& windowSize, int width, int height);
     ~SawtchWebEditor() override;
 
     void resized() override;
@@ -39,6 +41,10 @@ private:
     std::vector<std::unique_ptr<juce::WebToggleButtonParameterAttachment>> toggleAtt;
     std::vector<std::unique_ptr<juce::WebComboBoxParameterAttachment>> comboAtt;
     Tick tick;
+    sawtchui::WindowSize& size;
+    bool ready = false;   // vrai apres la construction : la taille vient alors de l'utilisateur
+    std::unique_ptr<juce::FileChooser> chooser;
+    void importHeadphones (juce::WebBrowserComponent::NativeFunctionCompletion done);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SawtchWebEditor)
 };

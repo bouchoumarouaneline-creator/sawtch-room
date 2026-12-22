@@ -16,8 +16,8 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
+#include <locale>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -45,6 +45,14 @@ struct EqPreset
 // ---------------------------------------------------------------------------------------------
 // Lecture d'un fichier AutoEq
 // ---------------------------------------------------------------------------------------------
+// Le point est toujours la virgule decimale : strtod suit la langue du DAW et lirait "-5.8" comme -5 en francais.
+inline bool readNumber (const std::string& text, double& value)
+{
+    std::istringstream s (text);
+    s.imbue (std::locale::classic());
+    return (bool) (s >> value);
+}
+
 inline bool parseAutoEq (const std::string& text, EqPreset& out)
 {
     out.preampDb = 0.0f;
@@ -68,9 +76,8 @@ inline bool parseAutoEq (const std::string& text, EqPreset& out)
             for (size_t i = 0; i + 1 < tok.size(); ++i)
                 if (tok[i] == key)
                 {
-                    char* end = nullptr;
-                    const double d = std::strtod (tok[i + 1].c_str(), &end);
-                    if (end != tok[i + 1].c_str()) { v = (float) d; return true; }
+                    double d = 0.0;
+                    if (readNumber (tok[i + 1], d)) { v = (float) d; return true; }
                 }
             return false;
         };
@@ -80,9 +87,8 @@ inline bool parseAutoEq (const std::string& text, EqPreset& out)
             float g = 0.0f;
             for (size_t i = 1; i < tok.size(); ++i)
             {
-                char* end = nullptr;
-                const double d = std::strtod (tok[i].c_str(), &end);
-                if (end != tok[i].c_str()) { g = (float) d; break; }
+                double d = 0.0;
+                if (readNumber (tok[i], d)) { g = (float) d; break; }
             }
             out.preampDb = g;
             any = true;

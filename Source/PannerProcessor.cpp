@@ -270,7 +270,6 @@ void SawtchPannerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     const int n = buffer.getNumSamples();
     const int numIn = getTotalNumInputChannels();
     const bool stereoIn = numIn > 1;
-    numInputsSeen.store (numIn, std::memory_order_relaxed);
 
     if (buffer.getNumChannels() < 2)
         return;
@@ -284,8 +283,9 @@ void SawtchPannerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
                 return;                                        // meme layout : le bed passe tel quel
             for (int c = 2; c < buffer.getNumChannels(); ++c)
                 buffer.clear (c, 0, n);
-            if (numIn <= 2 && buffer.getNumChannels() > 1 && numIn == 1)
+            if (numIn == 1)
                 buffer.copyFrom (1, 0, buffer, 0, 0, n);
+            passDry (buffer);
             return;
         }
         const int prepared = getTotalNumOutputChannels() > 2 ? speakerChannels : bedChannels;
@@ -315,10 +315,24 @@ void SawtchPannerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     {
         if (! stereoIn)
             buffer.copyFrom (1, 0, buffer, 0, 0, n);
+        passDry (buffer);
         return;
     }
     processBinaural (buffer, true);
     finishMeters (n);
+}
+
+// sans licence : le son passe tel quel, mais avec la latence annoncee au DAW (sinon la piste est en avance sur les autres)
+void SawtchPannerProcessor::passDry (juce::AudioBuffer<float>& buffer)
+{
+    if (getLatencySamples() == 0) return;
+    float* l = buffer.getWritePointer (0);
+    float* r = buffer.getWritePointer (1);
+    for (int i = 0; i < buffer.getNumSamples(); ++i)
+    {
+        l[i] = dryDelayL.process (l[i]);
+        r[i] = dryDelayR.process (r[i]);
+    }
 }
 
 // piste multicanal, avec l'envoi LFE : la copie des graves est prise a l'entree et ajoutee au LFE de la sortie
@@ -711,7 +725,7 @@ void SawtchPannerProcessor::timerCallback()
 juce::AudioProcessorEditor* SawtchPannerProcessor::createEditor()
 {
 #if defined (SAWTCH_HAS_WEBUI)
-    return new SawtchWebEditor (*this, apvts, "panner", [this] (juce::WebBrowserComponent& w) { pushToUi (w); }, 400, 690);
+    return new SawtchWebEditor (*this, apvts, "panner", [this] (juce::WebBrowserComponent& w) { pushToUi (w); }, uiSize, 400, 690);
 #else
     return new juce::GenericAudioProcessorEditor (*this);
 #endif
@@ -798,14 +812,20 @@ void SawtchPannerProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     if (auto xml = state.createXml())
+    {
+        uiSize.save (*xml);
         copyXmlToBinary (*xml, destData);
+    }
 }
 
 void SawtchPannerProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (apvts.state.getType()))
+        {
+            uiSize.load (*xml);
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

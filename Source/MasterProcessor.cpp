@@ -144,6 +144,13 @@ void SawtchMasterProcessor::scanPresets()
     juce::Array<juce::File> files;
     presetDir.findChildFiles (files, juce::File::findFiles, false, "*.txt");
     files.sort();
+    juce::String key;
+    for (auto& f : files)
+        key << f.getFileName() << "|" << juce::String (f.getLastModificationTime().toMilliseconds()) << "|" << juce::String (f.getSize()) << "\n";
+    if (key == presetFiles && scanned)
+        return;
+    presetFiles = key;
+    scanned = true;
     std::vector<sawtch::EqPreset> list;
     juce::StringArray names;
     for (auto& f : files)
@@ -158,13 +165,32 @@ void SawtchMasterProcessor::scanPresets()
         }
         if (list.size() >= 63) break;
     }
-    const juce::ScopedLock sl (presetLock);
-    if (names != presetNames)
     {
+        const juce::ScopedLock sl (presetLock);
+        const int idx = (int) std::lround (pHpIndex->load());
+        if (wantedPreset.isEmpty() && idx > 0)   // la liste change : on garde le meme casque, meme si son numero change
+            wantedPreset = presetNames[idx - 1];
         presets = std::move (list);
         presetNames = names;
         ++presetsVersion;
     }
+    followPreset();
+}
+
+// hpIndex est un numero dans une liste triee : un fichier ajoute decalerait le choix. On retrouve donc le casque par son nom ;
+// s'il n'existe plus sur ce Mac, aucune correction plutot que celle d'un autre casque.
+void SawtchMasterProcessor::followPreset()
+{
+    int target = 0;
+    {
+        const juce::ScopedLock sl (presetLock);
+        if (wantedPreset.isEmpty()) return;
+        target = presetNames.indexOf (wantedPreset) + 1;
+        if (target > 0) wantedPreset = {};   // absent : on le garde, son fichier peut revenir
+    }
+    auto* p = apvts.getParameter ("hpIndex");
+    if ((int) std::lround (pHpIndex->load()) != target)
+        p->setValueNotifyingHost (p->convertTo0to1 ((float) target));
 }
 
 void SawtchMasterProcessor::updateEq()
@@ -192,8 +218,8 @@ void SawtchMasterProcessor::updateEq()
     }
 }
 
-// v0.3 : le son traverse le master sans etre modifie (chaque SAWTCH PANNER rend deja son binaural).
-// Ici on mesure la sortie 2.0 et on publie la salle commune. La correction casque viendra ensuite.
+// Stereo : chaque SAWTCH PANNER rend deja son binaural ; ici crossfeed et correction casque.
+// Bed multicanal : voir processBed. On mesure la sortie et on publie la salle commune.
 void SawtchMasterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
@@ -369,13 +395,17 @@ void SawtchMasterProcessor::timerCallback()
     lastInfo = info;
     publishRoom (touched);  // signe de vie + reglages meme quand le DAW est arrete
     updateEq();
-    if (++scanTick >= 50) { scanTick = 0; scanPresets(); }   // nouveaux fichiers AutoEq detectes (~5 s)
+    if (++scanTick >= 10) { scanTick = 0; scanPresets(); }   // nouveaux fichiers AutoEq detectes (~1 s)
+    {
+        const juce::ScopedLock sl (presetLock);
+        if (pHpIndex->load() > 0.5f) wantedPreset = {};   // un autre casque vient d'etre choisi
+    }
 }
 
 juce::AudioProcessorEditor* SawtchMasterProcessor::createEditor()
 {
 #if defined (SAWTCH_HAS_WEBUI)
-    return new SawtchWebEditor (*this, apvts, "master", [this] (juce::WebBrowserComponent& w) { pushToUi (w); }, 1180, 760);
+    return new SawtchWebEditor (*this, apvts, "master", [this] (juce::WebBrowserComponent& w) { pushToUi (w); }, uiSize, 1180, 760);
 #else
     return new juce::GenericAudioProcessorEditor (*this);
 #endif
@@ -450,14 +480,30 @@ void SawtchMasterProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     if (auto xml = state.createXml())
+    {
+        uiSize.save (*xml);
+        {
+            const juce::ScopedLock sl (presetLock);
+            const int idx = (int) std::lround (pHpIndex->load());
+            xml->setAttribute ("hpName", idx > 0 ? presetNames[idx - 1] : wantedPreset);
+        }
         copyXmlToBinary (*xml, destData);
+    }
 }
 
 void SawtchMasterProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (apvts.state.getType()))
+        {
+            uiSize.load (*xml);
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
+            {
+                const juce::ScopedLock sl (presetLock);
+                wantedPreset = xml->getStringAttribute ("hpName");   // vide : projet d'avant, on garde le numero
+            }
+            followPreset();
+        }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
