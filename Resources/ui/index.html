@@ -450,7 +450,7 @@ function fit(){const d=Math.min(2,devicePixelRatio||1);CW=cv.clientWidth||1;CH=c
 new ResizeObserver(fit).observe(cv);
 const C={yaw:.6,pitch:.35,ty:.6,tp:.35,zoom:1,drag:false,last:null};
 const VIEWS={free:[.6,.35],top:[0,1.5],front:[0,.04],side:[1.5708,.04],rear:[3.1416,.12]};
-seg('cam',v=>{C.ty=VIEWS[v][0];C.tp=VIEWS[v][1]});
+seg('cam',v=>{C.yaw=Math.atan2(Math.sin(C.yaw),Math.cos(C.yaw));C.ty=VIEWS[v][0];C.tp=VIEWS[v][1];if(C.ty-C.yaw>Math.PI)C.yaw+=TAU;else if(C.yaw-C.ty>Math.PI)C.yaw-=TAU;dirty=1});
 function P(x,y,z){const cy=Math.cos(C.yaw),sy=Math.sin(C.yaw),cp=Math.cos(C.pitch),sp=Math.sin(C.pitch),M_=Math.max(S.width,S.length,S.height);
  const X=x*cy-z*sy,Z=x*sy+z*cy,Y=y-S.height/2,Y2=Y*cp-Z*sp,Z2=Y*sp+Z*cp,D=M_*2.4/C.zoom,f=D/(D+Z2),sc=Math.min(CW,CH)/(M_*1.55)*C.zoom;
  return[CW/2+X*sc*f,CH/2-Y2*sc*f+CH*.03,f]}
@@ -466,11 +466,14 @@ function spr(col,byp){if(!QIMG.naturalWidth)return null;const k=byp?'byp':col;le
 cv.onpointerdown=e=>{const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;let hit=-1,bd=26;
  OBJS.forEach((o,i)=>{if(hid(o))return;const p=P(o.pos[0],o.pos[1],o.pos[2]),d=Math.hypot(mx-p[0],my-p[1]);if(d<bd){bd=d;hit=i}});
  if(hit>=0&&ROLE==='master'){SEL=hit;SELG=false;rebuildList();dirty=1;hit=-1}
- C.drag=hit>=0&&ROLE==='panner'&&!roomOn();C.last=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing';if(C.drag){C.k=[ak(),ek()];C.k.forEach(k=>Bridge.begin(k))}};
-cv.onpointermove=e=>{if(!C.last)return;const dx=e.clientX-C.last[0],dy=e.clientY-C.last[1];C.last=[e.clientX,e.clientY];
+ C.drag=hit>=0&&ROLE==='panner'&&!roomOn();C.last=[e.clientX,e.clientY];C.turn=false;cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing';if(C.drag){C.k=[ak(),ek()];C.k.forEach(k=>Bridge.begin(k))}};
+cv.onpointermove=e=>{if(!C.last)return;if(!e.buttons){endDrag();return}
+ // a click that shakes a little is not a turn: the chosen view stays. A real turn leaves it, so no view button stays lit
+ if(!C.drag&&!C.turn){if(Math.hypot(e.clientX-C.last[0],e.clientY-C.last[1])<4)return;C.turn=true;document.querySelectorAll('#cam button').forEach(b=>b.classList.remove('on'))}
+ const dx=e.clientX-C.last[0],dy=e.clientY-C.last[1];C.last=[e.clientX,e.clientY];
  if(C.drag){const sg=Math.cos(C.yaw)>=0?1:-1;knobSet(C.k[0],S[C.k[0]]+dx*.6*sg,true);knobSet(C.k[1],S[C.k[1]]-dy*.5,true)}
  else{C.yaw+=dx*.008;C.pitch=clamp(C.pitch+dy*.006,0,1.55);C.ty=C.yaw;C.tp=C.pitch;dirty=1}};
-const endDrag=()=>{if(C.drag)C.k.forEach(k=>Bridge.end(k));C.last=null;C.drag=false;cv.style.cursor='grab'};cv.onpointerup=endDrag;cv.onpointercancel=endDrag;
+const endDrag=()=>{if(C.drag)C.k.forEach(k=>Bridge.end(k));C.last=null;C.drag=false;cv.style.cursor='grab'};cv.onpointerup=endDrag;cv.onpointercancel=endDrag;cv.onlostpointercapture=()=>{if(C.last)endDrag()};
 cv.onwheel=e=>{e.preventDefault();C.zoom=clamp(C.zoom*(e.deltaY>0?.93:1.07),.6,2.2);dirty=1};
 const line=(a,b)=>{cx.beginPath();cx.moveTo(a[0],a[1]);cx.lineTo(b[0],b[1]);cx.stroke()};
 function ring(x,y,z,r){cx.beginPath();for(let i=0;i<=40;i++){const q=P(x+Math.cos(i/40*TAU)*r,y,z+Math.sin(i/40*TAU)*r);i?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1])}}
@@ -515,7 +518,7 @@ function frame(now){requestAnimationFrame(frame);if(document.hidden)return;
  const dt=Math.min(.1,(now-last)/1000);last=now;ts+=dt;
  if(S.orb&&ROLE==='panner')knobSet(ak(),S[ak()]+dt*40,true);
  const mv=C.last||Math.abs(C.ty-C.yaw)>1e-3||Math.abs(C.tp-C.pitch)>1e-3;
- if(Math.abs(C.ty-C.yaw)>1e-3||Math.abs(C.tp-C.pitch)>1e-3){C.yaw+=(C.ty-C.yaw)*.12;C.pitch+=(C.tp-C.pitch)*.12;dirty=1}
+ if(Math.abs(C.ty-C.yaw)>1e-3||Math.abs(C.tp-C.pitch)>1e-3){const k=1-Math.exp(-7.7*dt);C.yaw+=(C.ty-C.yaw)*k;C.pitch+=(C.tp-C.pitch)*k;dirty=1}
  if(bedOn())for(const o of OBJS){const rm=roomOn();o.az=o.b[0]+(rm?0:S.bedAzimuth);o.el=clamp(o.b[1]+(S.bedUp&&!rm?S.bedElevation:0),-90,90);o.d=rm?1:S.bedDistance;if(!Bridge.on)o.lv=level}
  else if(ROLE==='panner'&&OBJS[0]){const o=OBJS[0];o.az=S.azimuth;o.el=S.elevation;o.d=S.distance;if(!Bridge.on)o.lv=level}
  else if(ROLE==='master'&&!Bridge.on)simObjs(ts);
