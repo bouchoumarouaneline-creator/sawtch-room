@@ -4,7 +4,12 @@ cmake_minimum_required(VERSION 3.22)
 # set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
 
-project(Sawtch VERSION 0.3.0)
+# version : 0.4.<numero du build GitHub> (visible dans l'interface et dans le Plug-in Manager du DAW) ; 0.4.0 en local
+set(SAWTCH_BUILD 0)
+if("$ENV{GITHUB_RUN_NUMBER}" MATCHES "^[0-9]+$")
+    set(SAWTCH_BUILD $ENV{GITHUB_RUN_NUMBER})
+endif()
+project(Sawtch VERSION 0.4.${SAWTCH_BUILD})
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -63,7 +68,12 @@ function(sawtch_add_plugin target product code source cats)
         Source/RoomCore.h
         Source/SpatialEngine.h
         Source/HeadphoneEQ.h
-        Source/SharedRegistry.h)
+        Source/SharedRegistry.h
+        Source/BedCore.h
+        Source/BedMotion.h
+        Source/SpeakerRoom.h
+        Source/LayoutUtil.h
+        Source/LfeSend.h)
 
     target_compile_definitions(${target} PUBLIC
         JUCE_USE_CURL=0

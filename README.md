@@ -1,71 +1,68 @@
-# SAWTCH v0.3 : SAWTCH PANNER + SAWTCH 8D ROOM
+# SAWTCH : SAWTCH PANNER + SAWTCH 8D ROOM
 
-Deux plugins VST3 / AU (JUCE + CMake), installes ensemble et complementaires :
-- **SAWTCH PANNER** (1 par piste) : binaural HRTF + salle, detecte mono/stereo, prend le nom et la couleur de la piste du DAW.
-- **SAWTCH 8D ROOM** (bus master) : voit toutes les pistes en 3D, "Objects & Bed" (128 canaux, le Bed = effet de salle), correction casque, reglages de la salle commune.
+Deux plugins VST3 / AU (JUCE 8 + CMake) qui se completent :
 
-Interface HTML (WebView) sur macOS ; editeur generique JUCE sur Windows pour l'instant.
+| Plugin | Ou | Role |
+|---|---|---|
+| **SAWTCH PANNER** | 1 par piste | place le son : casque (HRTF + salle) ou haut-parleurs (5.1, 7.1, 7.1.2, 7.1.4, 9.1.6), mode BED, mode ROOM, envoi LFE |
+| **SAWTCH 8D ROOM** | bus master ou groupe | voit toutes les pistes en 3D, impose la salle commune, ecoute du bed au casque ou sortie haut-parleurs, correction casque, crossfeed |
 
-## Compiler avec GitHub (sans Terminal)
-Voir l'onglet Actions du depot : chaque push construit Mac + Windows. Artefacts : `SAWTCH-macOS` (contient `SAWTCH PANNER` et `SAWTCH 8D ROOM`, en .vst3 et .component).
+macOS : interface HTML (WebView), en / fr / ar. Windows : le son est complet, mais l'interface est encore l'editeur generique de JUCE.
+Version : `0.4.<numero du build GitHub>`, affichee sous le nom du plugin et dans le Plug-in Manager du DAW.
 
 ## Installer sur Mac
+Onglet **Actions** du depot, dernier build vert, artefact `SAWTCH-macOS`. DAW ferme :
 ```bash
 cd ~/Downloads && unzip -o SAWTCH-macOS.zip && unzip -o SAWTCH-mac.zip -d SAWTCH && xattr -cr SAWTCH
 mkdir -p ~/Library/Audio/Plug-Ins/VST3 ~/Library/Audio/Plug-Ins/Components
 cp -R SAWTCH/*.vst3 ~/Library/Audio/Plug-Ins/VST3/
 cp -R SAWTCH/*.component ~/Library/Audio/Plug-Ins/Components/
 ```
+Puis Rescan dans le Plug-in Manager. Les plugins demandent une cle de licence (gratuite) ; sans cle, le son passe sans traitement.
 
 ## Utilisation (Nuendo)
-1. `SAWTCH 8D ROOM` en insert sur le bus **master** (une seule instance).
-2. `SAWTCH PANNER` en insert sur **chaque piste** (mono ou stereo).
-3. Bouge Azimut/Elevation/Distance dans le Panner : la piste bouge dans la salle 3D du Master, avec la couleur de la piste du DAW.
+**Casque, projet stereo** : `SAWTCH PANNER` en insert sur chaque piste, `SAWTCH 8D ROOM` en insert sur le master.
 
-## Architecture v0.3 : 2 plugins separes qui se completent
-Le projet produit **2 plugins VST3 (et AU)**, installes ensemble :
+**Haut-parleurs / ADM** :
+1. Bed standard : un groupe **7.1.2** (format accepte comme bed Dolby Atmos ; 7.1.4 et plus sont des formats d'ecoute).
+2. Piste mono ou stereo envoyee vers ce groupe : clic droit sur le petit panner de la voie dans la MixConsole, choisir `SAWTCH PANNER`. Un insert sur une piste mono reste mono : c'est la place de *panner de voie* qui donne tous les haut-parleurs.
+3. Piste ou groupe deja multicanal : `SAWTCH PANNER` en insert ; **OBJECT** deplace L/R, **BED** deplace tous les canaux ensemble, **ROOM** ne sort que la salle (voie FX).
+4. `SAWTCH 8D ROOM` sur le groupe ou le master : **Speakers** avant un export multicanal ou ADM ; Binaural / Stereo pour l'ecoute au casque.
+5. **LFE** : copie du grave de la piste (sous 120 Hz) vers le canal LFE, 0 a 100 %. Un objet Atmos ne peut pas alimenter le LFE, seul le bed le peut.
 
-| Plugin | Ou | Contenu |
-|---|---|---|
-| **SAWTCH PANNER** | 1 par piste | salle 3D + les 8 controles + vu-metre Output 2.0 (leger, optimise) |
-| **SAWTCH 8D ROOM** | sur le bus master | tous les reglages : correction casque, Monitor/Print, Binaural/Stereo, liste des objets, "Objects & Bed" 128 canaux, salle, sortie 2.0 |
-
-```
- piste 1 [SAWTCH PANNER] --\                                   +--> lit les reglages de salle du Master
- piste 2 [SAWTCH PANNER] ---+--> memoire partagee systeme <----+
- piste N [SAWTCH PANNER] --/    (Source/SharedRegistry.h)  \--> [SAWTCH 8D ROOM] (bus master)
-```
-- Le **son** reste dans le chemin normal du DAW (chaque Panner rend son binaural) : compatible avec tous les DAWs.
-- Seules les **metadonnees** (nom, couleur de la piste du DAW, mono/stereo, azimut, elevation, distance, niveau) passent par la memoire partagee.
-- Mono = icone Q ; stereo = un seul objet en forme de 8 couche (micro bidirectionnel).
-- **Le BED contient l'effet de salle (Room Mix)** : chaque Panner mesure son niveau direct (l'objet) et son niveau d'effet de salle ; le Master repartit l'effet de salle de toutes les pistes sur les 10 canaux du bed. Le Bed est toujours vert ; les objets prennent la couleur de leur piste (LED 11-128).
-- Fonctionne aussi si le DAW isole les plugins dans des process separes (memoire partagee systeme).
-- `Resources/ui/index.html` : meme fichier pour les deux plugins ; le role (`master` / `panner`) est passe par JUCE.
-
-Test du registre : `g++ -O2 -std=c++17 -pthread -I../Source test_registry.cpp -o test_registry && ./test_registry`
-
-## Protocole interface <-> plugin (JUCE, evenements JSON)
-| Evenement | Sens | Contenu |
-|---|---|---|
-| `objects` | Master | `[{i,n,c,h,a,e,d,l,r,m}]` : id, nom, couleur DAW `#rrggbb`, canaux (1 mono / 2 stereo), azimut, elevation, distance, niveau direct, **niveau d'effet de salle (bed)**, Room Mix % |
-| `track` | Panner | `{n,c,h}` : nom, couleur DAW, canaux de la piste |
-| `master` | Panner | `{p,w,l,h,a}` : Master present ? + dimensions et absorption de la salle |
-| `meters` | les deux | `{s:[L,R]}` sortie 2.0 (+ `l` : niveau d'entree du Panner) |
-Parametres (ids) : `azimuth elevation distance roomMix width length height absorption bypass correction outputMode monitorMode`. Role passe au demarrage : `role = "panner" | "master"`.
-
-## Fichiers
-`Source/PannerProcessor.*`, `Source/MasterProcessor.*` (les deux plugins) · `Source/WebEditor.*` (WebView) · `Source/SpatialEngine.h`, `RoomCore.h`, `PannerCore.h` (DSP, testes sans JUCE) · `Source/SharedRegistry.h` (memoire partagee) · `Resources/ui/index.html` (interface).
-
-## Tests du DSP (sans JUCE)
-```bash
-cd tests
-for t in test_core test_room test_engine test_registry; do g++ -O2 -std=c++17 -pthread -I../Source $t.cpp -o $t; done
-./test_core ../Resources/hrtf_sadie_d2_48k.bin; ./test_room ../Resources/hrtf_sadie_d2_48k.bin
-./test_engine ../Resources/hrtf_sadie_d2_48k.bin; ./test_registry
-```
+Le bouton Bypass du DAW commande le Bypass du plugin (sans clic, latence conservee).
 
 ## Correction casque (AutoEq)
-Deposez des fichiers AutoEq `* ParametricEQ.txt` dans `~/Library/Application Support/SAWTCH/headphones/`
-(Mac) : SAWTCH 8D ROOM les detecte tout seul (toutes les ~5 s) et les propose dans la carte
-"Headphone correction". La correction s'applique seulement en mode Monitor, jamais en Print ni en Bypass.
-Le choix est le parametre automatisable `hpIndex` (0 = aucune, 1..63 = presets tries par nom).
+Bouton **Import** de la carte "Headphone correction" (fichiers AutoEq `* ParametricEQ.txt`), ou deposer les fichiers dans
+`~/Library/Application Support/SAWTCH/headphones/`. Appliquee en mode Monitor seulement, jamais en Print, en Bypass ni sur les haut-parleurs.
+Le projet retient le **nom** du casque ; si son fichier manque, aucune correction n'est appliquee.
+
+## Architecture
+```
+ piste 1 [SAWTCH PANNER] --\                                   +--> lit les reglages de salle
+ piste 2 [SAWTCH PANNER] ---+--> memoire partagee systeme <----+
+ piste N [SAWTCH PANNER] --/    (Source/SharedRegistry.h)  \--> [SAWTCH 8D ROOM]
+```
+Le **son** reste dans le chemin normal du DAW ; seules les metadonnees (nom, couleur, position, niveaux) passent par la memoire partagee.
+128 places, 118 affichees. Un bed en occupe une par haut-parleur.
+
+| Fichier | Contenu |
+|---|---|
+| `PannerProcessor.*`, `MasterProcessor.*`, `PluginCommon.h` | les deux plugins, parametres |
+| `SpatialEngine.h`, `RoomCore.h`, `PannerCore.h` | binaural : HRTF, salle |
+| `BedCore.h`, `BedMotion.h`, `SpeakerRoom.h`, `LfeSend.h`, `LayoutUtil.h` | haut-parleurs : VBAP, bed, salle, LFE, formats |
+| `HeadphoneEQ.h` | correction casque |
+| `SharedRegistry.h`, `License.h`, `WebEditor.*` | memoire partagee, licence, interface |
+| `Resources/ui/index.html` | l'interface des deux plugins (role `panner` ou `master`) |
+| `tools/adm/` | SAWTCH ADM RENDERER, outil hors-ligne (artefact `SAWTCH-ADM-macOS`) |
+
+`SawtchRoom/` est l'ancienne version 0.2 : elle n'est plus compilee.
+
+## Tests
+Lances par GitHub avant chaque build ; un echec bloque la livraison.
+```bash
+python3 tests/check_ui.py      # interface <-> plugins : parametres, plages, fonctions, evenements, traductions
+for t in core room engine registry eq lfe bed; do
+  g++ -O2 -std=c++17 -pthread -ISource tests/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t Resources/hrtf_sadie_d2_48k.bin
+done
+```

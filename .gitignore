@@ -1,0 +1,11 @@
+build/
+out/
+t/
+adm/
+*.zip
+.DS_Store
+# jamais de cle dans le depot (il est public)
+*PRIVATE*
+*private_key*
+*.pem
+*.key
