@@ -58,6 +58,19 @@ jobs:
           grep -q '"Spatial"' "out/SAWTCH PANNER.vst3/Contents/Resources/moduleinfo.json"
           cd out && zip -r -y ../SAWTCH-mac.zip .
 
+      # le test d'Apple : un AU refuse par auval n'apparait pas dans Logic
+      - name: Audio Unit validation (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R out/*.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          for c in Spnr Smst; do
+            for i in $(seq 1 12); do auval -a 2>/dev/null > au.txt || true; grep -q "$c Sawt" au.txt && break; sleep 5; done
+            auval -v aufx $c Sawt > auval.txt 2>&1 || { cat auval.txt; exit 1; }
+            tail -3 auval.txt
+          done
+
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
