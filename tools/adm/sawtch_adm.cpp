@@ -270,9 +270,13 @@ struct Track
     float fixedAz = 0, fixedEl = 0;
     size_t blk = 0;
     float gain = 1.0f;   // gain ADM a la fin du bloc audio precedent
+    float src = -1.0f;   // gain de source de la loi de distance, idem (-1 : pas encore calcule)
     std::string name;
     std::vector<float> lfeDelay; size_t lfePos = 0;
 };
+
+// Meme loi de distance que SAWTCH PANNER (PannerCore.h) : son direct a 0 dB a 2.5 m, LFE compris.
+static constexpr int kLaw = DistanceLaw::kLatest;
 
 int main (int argc, char** argv)
 {
@@ -293,6 +297,7 @@ int main (int argc, char** argv)
         else if (in.empty()) in = a;
         else out = a;
     }
+    dist = std::max (0.25f, dist);
     if (in.empty() || (out.empty() && ! info))
     {
         std::printf ("SAWTCH ADM RENDERER\nusage: sawtch_adm in.wav out.wav [--hrtf file.bin] [--room 0.35 | --dry] [--dist 2.5]\n"
@@ -358,12 +363,14 @@ int main (int argc, char** argv)
     }
 
     const int B = 512;
+    const float lfeGain = BedBinaural::kLfeGain * DistanceLaw::source (kLaw, dist) / dist;   // suit le niveau direct du bed
     for (auto& t : tracks)
     {
         if (t.lfe) { t.lfeDelay.assign (SpatialEngine::kLatency, 0.0f); continue; }
         t.eng.reset (new SpatialEngine());
         t.eng->prepare (&host, w.rate, B);
         t.eng->setOffline (true);
+        t.eng->setAir (DistanceLaw::air (kLaw));
         if (! t.isObject)
         {
             if (! bedSpeaker (t.name, t.fixedAz, t.fixedEl))
@@ -425,13 +432,18 @@ int main (int argc, char** argv)
                 {
                     for (int i = 0; i < n; ++i)
                     {
-                        const float v = BedBinaural::kLfeGain * t.lfeDelay[t.lfePos];
+                        const float v = lfeGain * t.lfeDelay[t.lfePos];
                         t.lfeDelay[t.lfePos] = pcm[t.index][i]; t.lfePos = (t.lfePos + 1) % t.lfeDelay.size();
                         accL[th][i] += v; accR[th][i] += v;
                     }
                     continue;
                 }
-                t.eng->setParams (az, el, dist, room, roomMix);
+                // la salle garde la source entre ses murs, comme dans PannerProcessor.cpp
+                const float eff = roomMix > 0.001f ? std::min (dist, wallDistance (room.lx, room.ly, room.lz, az, el)) : dist;
+                const float src = DistanceLaw::source (kLaw, eff), src0 = t.src < 0.0f ? src : t.src;
+                for (int i = 0; i < n; ++i) pcm[t.index][i] *= src0 + (src - src0) * (float) (i + 1) / (float) n;
+                t.src = src;
+                t.eng->setParams (az, el, eff, room, roomMix);
                 t.eng->process (pcm[t.index].data(), tl.data(), tr.data(), n);
                 for (int i = 0; i < n; ++i) { accL[th][i] += tl[i]; accR[th][i] += tr[i]; }
             }
@@ -453,6 +465,11 @@ int main (int argc, char** argv)
     float peak = 0.0f;
     for (size_t i = 0; i < L.size(); ++i) peak = std::max ({ peak, std::fabs (L[i]), std::fabs (R[i]) });
     std::printf ("crete avant limite : %.2f dBFS\n", 20.0f * std::log10 (std::max (peak, 1.0e-9f)));
+    if (peakDb >= 100.0f && peak > 1.0f)
+    {
+        peakDb = -1.0f;   // un WAV 24 bits couperait net au-dessus de 0 dBFS
+        std::printf ("plus de 0 dBFS : niveau baisse pour ne pas saturer (--peak pour choisir)\n");
+    }
     if (peakDb < 100.0f && peak > 0.0f)
     {
         const float g = std::pow (10.0f, peakDb / 20.0f) / peak;
