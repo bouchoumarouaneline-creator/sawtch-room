@@ -30,6 +30,10 @@ Puis Rescan dans le Plug-in Manager. Les plugins demandent une cle de licence (g
 4. `SAWTCH 8D ROOM` sur le groupe ou le master : **Speakers** avant un export multicanal ou ADM ; Binaural / Stereo pour l'ecoute au casque.
 5. **LFE** : copie du grave de la piste (sous 120 Hz) vers le canal LFE, 0 a 100 %. Un objet Atmos ne peut pas alimenter le LFE, seul le bed le peut.
 
+**Distance** : loi inverse du carre, -6 dB a chaque doublement. 0 dB a 2.5 m (valeur de depart ; 1 m pour un bed), +6 dB au plus de pres.
+Le niveau du son direct est affiche en haut de la carte ; en dore, avec la distance reelle, quand le mur arrete l'objet (agrandir la salle).
+Un projet fait avant la version 0.4.49 garde son ancien son ; le bouton "Distance" pres des presets passe la piste au nouveau niveau.
+
 Le bouton Bypass du DAW commande le Bypass du plugin (sans clic, latence conservee).
 
 ## Correction casque (AutoEq)
@@ -62,7 +66,7 @@ Le **son** reste dans le chemin normal du DAW ; seules les metadonnees (nom, cou
 Lances par GitHub avant chaque build ; un echec bloque la livraison.
 ```bash
 python3 tests/check_ui.py      # interface <-> plugins : parametres, plages, fonctions, evenements, traductions
-for t in core room engine registry eq lfe bed; do
+for t in core room engine registry eq lfe bed distance; do
   g++ -O2 -std=c++17 -pthread -ISource tests/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t Resources/hrtf_sadie_d2_48k.bin
 done
 ```
