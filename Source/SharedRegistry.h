@@ -45,7 +45,7 @@ struct ObjectInfo  // copie locale (lecture)
     float level = 0.0f;                       // niveau du son direct (l'objet), 0..1
     float roomLevel = 0.0f;                   // niveau de l'effet de salle produit par cet objet (va dans le BED), 0..1
     float roomMix = 1.0f;
-    std::uint32_t flags = 0;                  // bit0 = muet, bit1 = piste stereo (sinon mono)
+    std::uint32_t flags = 0;                  // bit0 = muet, bit1 = piste stereo (sinon mono), bit2/3 = haut-parleur d'un bed, bits 8-14 = envoi LFE (%)
 };
 
 struct MasterInfo  // reglages publies par le master

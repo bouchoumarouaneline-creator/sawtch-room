@@ -9,6 +9,7 @@
 #include "BedCore.h"
 #include "BedMotion.h"
 #include "LayoutUtil.h"
+#include "LfeSend.h"
 #include "PluginCommon.h"
 #include "SharedRegistry.h"
 #include "SpatialEngine.h"
@@ -74,6 +75,7 @@ private:
     std::atomic<float>* pBedDist = nullptr;
     std::atomic<float>* pBedMix = nullptr;
     std::atomic<float>* pRoomOnly = nullptr;
+    std::atomic<float>* pLfe = nullptr;
 
     sawtch::HrtfSet hrtfBase, hrtfHost;
     sawtch::SpatialEngine engine;
@@ -92,6 +94,14 @@ private:
     bool roomOnlyOn() const { return hasBedInput() && pRoomOnly->load() > 0.5f; }
     bool bedModeOn() const { return hasBedInput() && (pBedMode->load() > 0.5f || pRoomOnly->load() > 0.5f); }
     void processModes (juce::AudioBuffer<float>& buffer);
+    // envoi LFE : actif si la sortie a un canal LFE, hors bypass et hors mode ROOM
+    void processMultichannel (juce::AudioBuffer<float>& buffer);
+    float lfeAmount() const { return lfeOut >= 0 && pBypass->load() < 0.5f && ! roomOnlyOn() ? pLfe->load() * 0.01f : 0.0f; }
+    std::atomic<int> lfeOut { -1 };        // canal LFE de la sortie (-1 : aucun)
+    sawtch::LfeSend lfeSend;
+    juce::SmoothedValue<float> lfeGain;
+    std::vector<float> lfeBuf;
+    bool lfeRunning = false;
     void processBedMode (juce::AudioBuffer<float>& buffer);
     void finishMeters (int numSamples);
     sawtch::BedMotion bedMotion;

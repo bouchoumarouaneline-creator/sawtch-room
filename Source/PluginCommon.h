@@ -38,6 +38,9 @@ inline constexpr ParamDef kBedParams[4] = {
     { "bedRoomMix", "Bed Room Mix", 0.0f, 100.0f, 0.0f, "%" },
 };
 
+// PANNER : copie des graves envoyee au canal LFE de la piste (0 = rien ; sans effet si la sortie n'a pas de LFE)
+inline constexpr ParamDef kLfeParam = { "lfeSend", "LFE Send", 0.0f, 100.0f, 0.0f, "%" };
+
 // 8D ROOM sur un bus multicanal : salle ajoutee a tout le mix (0 = rien)
 inline constexpr ParamDef kMasterRoomParam = { "masterRoom", "Room Mix", 0.0f, 100.0f, 0.0f, "%" };
 

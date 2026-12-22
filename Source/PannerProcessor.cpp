@@ -11,6 +11,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout SawtchPannerProcessor::creat
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "bedMode", 2 }, "Bed Mode", true));
     sawtchui::addFloatParams (layout, sawtchui::kBedParams, 4, 2);
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "roomOnly", 2 }, "Room Only", false));
+    sawtchui::addFloatParams (layout, &sawtchui::kLfeParam, 1, 3);
     return layout;
 }
 
@@ -35,6 +36,7 @@ SawtchPannerProcessor::SawtchPannerProcessor()
     pBedDist = apvts.getRawParameterValue ("bedDistance");
     pBedMix = apvts.getRawParameterValue ("bedRoomMix");
     pRoomOnly = apvts.getRawParameterValue ("roomOnly");
+    pLfe = apvts.getRawParameterValue ("lfeSend");
 
     hrtfOk = hrtfBase.loadFromMemory (HrtfData::hrtf_sadie_d2_48k_bin, (size_t) HrtfData::hrtf_sadie_d2_48k_binSize);
     jassert (hrtfOk);
@@ -146,7 +148,12 @@ void SawtchPannerProcessor::nameBedSlots()
 {
     for (int i = 0; i < bedPublished; ++i)
     {
-        const juce::String nm = (trackName + " " + bedLabel[i]).substring (0, 30);
+        // c'est le nom de la piste qu'on raccourcit (31 octets au plus), jamais le haut-parleur : 8D ROOM en deduit le format
+        const juce::String tail = " " + bedLabel[i];
+        juce::String nm = trackName;
+        while (nm.isNotEmpty() && nm.getNumBytesAsUTF8() + tail.getNumBytesAsUTF8() > 31)
+            nm = nm.dropLastCharacters (1);
+        nm += tail;
         registry.setName (bedSlot[i], regId + (std::uint64_t) i, nm.toRawUTF8(), trackColour);
     }
 }
@@ -165,13 +172,14 @@ void SawtchPannerProcessor::publishBed (int count, float roomLevel)
     roomLevel /= std::sqrt ((float) juce::jmax (1, inRoom));   // 8D ROOM additionne les puissances de tous les objets
     const float rot = pBedAz->load(), lift = (binaural || hasTop) ? pBedEl->load() : 0.0f, dist = pBedDist->load();
     const float mix = pBedMix->load();
+    const std::uint32_t lfeFlags = (std::uint32_t) juce::roundToInt (lfeAmount() * 100.0f) << 8;
     for (int i = 0; i < count; ++i)
     {
         const auto& d = bedSpk[i];
         const float az = d.lfe ? 0.0f : std::remainder (rot - d.az, 360.0f);   // interface : + = droite ; fait le tour complet
         const float el = d.lfe ? -30.0f : juce::jlimit (-90.0f, 90.0f, d.el + lift);
         registry.publish (bedSlot[i], regId + (std::uint64_t) i, az, el, dist, bedLv[i], d.lfe ? 0.0f : roomLevel, d.lfe ? 0.0f : mix,
-                          i == 0 ? 4u : 12u);   // bit2 = haut-parleur d'un bed, bit3 = pas le premier (une seule piste)
+                          i == 0 ? 4u | lfeFlags : 12u);   // bit2 = haut-parleur d'un bed, bit3 = pas le premier (une seule piste)
     }
 }
 
@@ -229,6 +237,15 @@ void SawtchPannerProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
         modeCopy.setSize (juce::jmax (getTotalNumInputChannels(), getTotalNumOutputChannels()), maxBlock);
         bedRunning = fixedBedIdle = false;
     }
+    lfeOut = -1;
+    if (speakerChannels > 0)
+        for (int c = speakerChannels; --c >= 0;)
+            if (vbap.layout()[(size_t) c].lfe) lfeOut = c;   // le premier LFE
+    lfeSend.prepare (sampleRate);
+    lfeBuf.assign ((size_t) maxBlock, 0.0f);
+    lfeRunning = false;
+    lfeGain.reset (sampleRate, 0.02);
+    lfeGain.setCurrentAndTargetValue (lfeAmount());
     setBedLayout (hasBedInput() && hrtfOk ? getChannelLayoutOfBus (true, 0) : juce::AudioChannelSet());
     modeMix.reset (sampleRate, 0.03);
     modeMix.setCurrentAndTargetValue (bedModeOn() ? 1.0f : 0.0f);
@@ -288,10 +305,8 @@ void SawtchPannerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
                 for (int i = 0; i < n; ++i) s += (double) x[i] * x[i];
                 bedLv[ch] = juce::jmax (sawtchui::toMeter ((float) std::sqrt (s / juce::jmax (1, n))), bedLv[ch] * dec);
             }
-            processModes (buffer);
         }
-        else
-            processSpeakers (buffer);
+        processMultichannel (buffer);
         finishMeters (n);
         return;
     }
@@ -304,6 +319,45 @@ void SawtchPannerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     }
     processBinaural (buffer, true);
     finishMeters (n);
+}
+
+// piste multicanal, avec l'envoi LFE : la copie des graves est prise a l'entree et ajoutee au LFE de la sortie
+void SawtchPannerProcessor::processMultichannel (juce::AudioBuffer<float>& buffer)
+{
+    const auto run = [this] (juce::AudioBuffer<float>& b)
+    {
+        if (hasBedInput()) processModes (b);
+        else processSpeakers (b);
+    };
+    lfeGain.setTargetValue (lfeAmount());
+    const int out = lfeOut;
+    if (out < 0 || (! lfeGain.isSmoothing() && lfeGain.getTargetValue() <= 0.0f))
+    {
+        lfeRunning = false;
+        run (buffer);
+        return;
+    }
+    if (! lfeRunning) lfeSend.reset();
+    lfeRunning = true;
+
+    const int n = buffer.getNumSamples(), numIn = juce::jmin (16, getTotalNumInputChannels());
+    const int lfeIn = hasBedInput() ? out : -1;   // bed : meme format en entree et en sortie
+    double sum = 0.0;
+    for (int start = 0; start < n; start += maxBlock)
+    {
+        const int m = juce::jmin (maxBlock, n - start);
+        juce::AudioBuffer<float> part (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), start, m);   // vue : aucune allocation
+        lfeSend.process (part.getArrayOfReadPointers(), numIn, lfeIn, lfeBuf.data(), m);
+        run (part);
+        float* o = part.getWritePointer (out);
+        for (int i = 0; i < m; ++i)
+        {
+            o[i] += lfeBuf[(size_t) i] * lfeGain.getNextValue();
+            sum += (double) o[i] * o[i];
+        }
+    }
+    if (lfeIn >= 0)   // niveau du LFE affiche dans 8D ROOM : ce qui sort vraiment
+        bedLv[lfeIn] = juce::jmax (sawtchui::toMeter ((float) std::sqrt (sum / juce::jmax (1, n))), bedLv[lfeIn]);
 }
 
 // piste multicanal en entree : OBJECT (L/R seulement), BED (tout), ou un fondu entre les deux
@@ -620,7 +674,7 @@ void SawtchPannerProcessor::processSpeakers (juce::AudioBuffer<float>& buffer)
 
 void SawtchPannerProcessor::publishNow (float level, float roomLevel)
 {
-    const std::uint32_t flags = getTotalNumInputChannels() > 1 ? 2u : 0u;
+    const std::uint32_t flags = (getTotalNumInputChannels() > 1 ? 2u : 0u) | ((std::uint32_t) juce::roundToInt (lfeAmount() * 100.0f) << 8);
     if (roomOnlyOn())
     {
         registry.publish (slot, regId, 0.0f, 0.0f, 1.0f, level, roomLevel, 100.0f, flags);
@@ -657,7 +711,7 @@ void SawtchPannerProcessor::timerCallback()
 juce::AudioProcessorEditor* SawtchPannerProcessor::createEditor()
 {
 #if defined (SAWTCH_HAS_WEBUI)
-    return new SawtchWebEditor (*this, apvts, "panner", [this] (juce::WebBrowserComponent& w) { pushToUi (w); }, 400, 640);
+    return new SawtchWebEditor (*this, apvts, "panner", [this] (juce::WebBrowserComponent& w) { pushToUi (w); }, 400, 690);
 #else
     return new juce::GenericAudioProcessorEditor (*this);
 #endif
@@ -709,6 +763,7 @@ void SawtchPannerProcessor::pushToUi (juce::WebBrowserComponent& web)
         for (auto& d : sawtchlay::speakersFor (getChannelLayoutOfBus (false, 0)))
             lift = lift || d.el > 30.0f;
         o->setProperty ("u", lift);
+        o->setProperty ("x", lfeOut >= 0);   // la sortie a un canal LFE : bouton LFE actif
         web.emitEventIfBrowserIsVisible ("track", juce::var (o.get()));
     }
 

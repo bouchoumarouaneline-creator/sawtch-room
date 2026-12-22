@@ -404,6 +404,7 @@ void SawtchMasterProcessor::pushToUi (juce::WebBrowserComponent& web)
         d->setProperty ("r", o.roomLevel);
         d->setProperty ("m", o.roomMix);
         d->setProperty ("g", (o.flags & 8u) ? 1 : 0);   // autre haut-parleur d'une piste deja comptee
+        d->setProperty ("f", (int) ((o.flags >> 8) & 127u));   // envoi LFE de la piste (%)
         list.add (juce::var (d.get()));
     }
     web.emitEventIfBrowserIsVisible ("objects", juce::var (list));

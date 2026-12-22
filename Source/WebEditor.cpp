@@ -9,7 +9,7 @@
 namespace
 {
 const char* const kSliderIds[] = { "azimuth", "elevation", "distance", "roomMix", "width", "length", "height", "absorption", "hpIndex",
-                                   "bedAzimuth", "bedElevation", "bedDistance", "bedRoomMix", "masterRoom" };
+                                   "bedAzimuth", "bedElevation", "bedDistance", "bedRoomMix", "masterRoom", "lfeSend" };
 const char* const kToggleIds[] = { "bypass", "correction", "bedMode", "speakers", "roomOnly", "roomCentre", "roomCeiling" };
 const char* const kComboIds[] = { "outputMode", "monitorMode", "crossfeed" };
 
@@ -17,6 +17,14 @@ juce::File presetDir (const juce::String& role)
 {
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
                .getChildFile ("SAWTCH").getChildFile ("presets").getChildFile (role);
+}
+
+// objets masques dans la salle 3D de 8D ROOM : gardes quand on ferme et rouvre la fenetre (thread message uniquement).
+// Les identifiants changent a chaque ouverture du projet : rien a enregistrer sur le disque.
+juce::String& hiddenObjects()
+{
+    static juce::String ids;
+    return ids;
 }
 
 juce::String cleanName (const juce::String& n)
@@ -49,6 +57,15 @@ SawtchWebEditor::SawtchWebEditor (juce::AudioProcessor& p, juce::AudioProcessorV
             juce::String msg;
             const bool ok = sawtchlic::License::get().activate (args.isEmpty() ? juce::String() : args[0].toString(), msg);
             done (juce::var ((ok ? "ok|" : "err|") + msg));
+        })
+        .withNativeFunction ("hiddenGet", [] (const juce::Array<juce::var>&, juce::WebBrowserComponent::NativeFunctionCompletion done)
+        {
+            done (juce::var (hiddenObjects()));
+        })
+        .withNativeFunction ("hiddenSet", [] (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion done)
+        {
+            hiddenObjects() = args.isEmpty() ? juce::String() : args[0].toString();
+            done (juce::var (true));
         })
         .withNativeFunction ("presetList", [role] (const juce::Array<juce::var>&, juce::WebBrowserComponent::NativeFunctionCompletion done)
         {
@@ -106,7 +123,7 @@ SawtchWebEditor::SawtchWebEditor (juce::AudioProcessor& p, juce::AudioProcessorV
     web->goToURL (juce::WebBrowserComponent::getResourceProviderRoot());
 
     setResizable (true, true);
-    if (role == "panner") setResizeLimits (340, 520, 640, 1100);
+    if (role == "panner") setResizeLimits (340, 560, 640, 1100);
     else setResizeLimits (860, 560, 1700, 1100);
     setSize (width, height);
     startTimerHz (30);
