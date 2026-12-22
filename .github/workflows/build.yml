@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     strategy:
@@ -13,6 +16,17 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+
+      # avant de compiler : si un test echoue, aucun plugin n'est livre
+      - name: Tests (sound engine, shared memory, headphone EQ, interface links)
+        if: runner.os == 'macOS'
+        run: |
+          python3 tests/check_ui.py
+          mkdir -p t
+          for n in core room engine registry eq lfe bed; do
+            clang++ -O2 -std=c++17 -pthread -ISource tests/test_$n.cpp -o t/$n
+            ./t/$n Resources/hrtf_sadie_d2_48k.bin
+          done
 
       - name: Configure (macOS, universal arm64 + Intel)
         if: runner.os == 'macOS'
@@ -33,7 +47,8 @@ jobs:
             cp -R "$(find build -name "$n.vst3" -type d | head -1)" out/
             cp -R "$(find build -name "$n.component" -type d | head -1)" out/
           done
-          for b in out/*; do codesign --force --deep -s - "$b"; done
+          for b in out/*; do codesign --force --deep -s - "$b"; codesign --verify --deep --strict "$b"; done
+          grep -q '"Spatial"' "out/SAWTCH PANNER.vst3/Contents/Resources/moduleinfo.json"
           cd out && zip -r -y ../SAWTCH-mac.zip .
 
       - name: Package (Windows)
@@ -51,6 +66,7 @@ jobs:
         with:
           name: SAWTCH-${{ runner.os }}
           path: SAWTCH-*.zip
+          if-no-files-found: error
 
       - name: Build ADM renderer
         continue-on-error: true
