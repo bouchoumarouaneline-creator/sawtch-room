@@ -334,7 +334,7 @@ function ledStep(){
  const key=n+'|'+OBJS.map(o=>o.name+o.ch+o.col).join(',')+'|'+SEL;
  if(key!==ocKey){ocKey=key;for(let k=0;k<118;k++){const o=OBJS[k],c=LEDS[10+k].el;c.classList.toggle('on',!!o);c.classList.toggle('sel',!!o&&k===SEL);
    if(o){c.style.setProperty('--c',o.col);c.title=(11+k)+' · '+o.name+' ('+t(o.ch===2?'st':'mono')+')'}else{c.style.removeProperty('--c');c.title=''}}
-  $('cnt').textContent=t('conn')+' '+n+' · Bed 10 · Objects '+n+' / 118'}}
+  $('cnt').textContent=t('conn')+' '+OBJS.filter(o=>!o.grp).length+' · Bed 10 · Objects '+n+' / 118'}}
 // ---- objects (Panner: its own track; Master: every track published by the Panners)
 const OBJS=[];let SEL=0,listKey='';
 const hexRgb=h=>{h=(h||LIME).replace('#','');return[parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)]};
@@ -344,9 +344,9 @@ const dirv=(az,el)=>{const a=az*Math.PI/180,e=el*Math.PI/180;return[Math.cos(e)*
 function placeObj(o){const l=LIS(),d=dirv(o.az,o.el),W=S.width/2,L=S.length/2,H=S.height;let r=Math.max(.5,o.d),p;
  for(let i=0;i<40;i++){p=[l[0]+d[0]*r,l[1]+d[1]*r,l[2]+d[2]*r];if(p[0]>-W+.1&&p[0]<W-.1&&p[1]>.1&&p[1]<H-.1&&p[2]>-L+.1&&p[2]<L-.1)break;r*=.9}
  o.lim=r<Math.max(.5,o.d)-.01;o.r=r;o.pos=p}
-function setObjs(a){if(ROLE!=='master'||!Array.isArray(a))return;const old=new Map(OBJS.map(o=>[o.id,o]));OBJS.length=0;
- for(const e of a.slice(0,118)){const o=old.get(e.i)||mkObj(e.i,e.n,e.c,e.h);o.name=e.n;o.col=e.c||LIME;o.rgb=hexRgb(o.col);o.ch=e.h||1;o.az=+e.a||0;o.el=+e.e||0;o.d=+e.d||1;o.lv=+e.l||0;o.rl=+e.r||0;o.m=e.m===undefined?35:+e.m;OBJS.push(o)}
- if(SEL>=OBJS.length)SEL=0;dirty=1}
+function setObjs(a){if(ROLE!=='master'||!Array.isArray(a))return;const old=new Map(OBJS.map(o=>[o.id,o])),sid=OBJS[SEL]&&OBJS[SEL].id;OBJS.length=0;
+ for(const e of a.slice(0,118)){const o=old.get(e.i)||mkObj(e.i,e.n,e.c,e.h);o.name=e.n;o.col=e.c||LIME;o.rgb=hexRgb(o.col);o.ch=e.h||1;o.az=+e.a||0;o.el=+e.e||0;o.d=+e.d||1;o.lv=+e.l||0;o.rl=+e.r||0;o.m=e.m===undefined?35:+e.m;o.grp=!!e.g;OBJS.push(o)}
+ const keep=OBJS.findIndex(o=>o.id===sid);SEL=keep>=0?keep:0;dirty=1}
 const icon=(ch,col)=>ch===2?`<svg viewBox="0 0 22 14"><path d="M11 7C8.5 1.5 1.5 1.5 1.5 7S8.5 12.5 11 7C13.5 1.5 20.5 1.5 20.5 7S13.5 12.5 11 7Z" fill="${col}" fill-opacity=".3" stroke="${col}" stroke-width="1.6"/></svg>`:`<svg viewBox="0 0 22 14"><circle cx="11" cy="7" r="5.2" fill="none" stroke="${col}" stroke-width="2"/><circle cx="11" cy="7" r="2" fill="${col}"/></svg>`;
 function rebuildList(){const key=OBJS.map(o=>o.id+'|'+o.name+'|'+o.col+'|'+o.ch).join(';')+'#'+SEL;if(key===listKey)return;listKey=key;
  const h=$('ol');h.textContent='';OBJS.forEach((o,i)=>{const r=document.createElement('div');r.className='or'+(i===SEL?' sel':'');
