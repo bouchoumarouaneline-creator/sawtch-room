@@ -225,7 +225,7 @@ struct Doc
                                       styleMask: NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
                                         backing: NSBackingStoreBuffered defer: NO];
     win.title = @"SAWTCH ADM"; win.minSize = NSMakeSize (860, 560); win.delegate = self; win.releasedWhenClosed = NO;
-    win.backgroundColor = [NSColor colorWithSRGBRed: 6 / 255.0 green: 6 / 255.0 blue: 15 / 255.0 alpha: 1]; win.appearance = [NSAppearance appearanceNamed: NSAppearanceNameDarkAqua];
+    win.backgroundColor = [NSColor colorWithSRGBRed: 4 / 255.0 green: 17 / 255.0 blue: 15 / 255.0 alpha: 1]; win.appearance = [NSAppearance appearanceNamed: NSAppearanceNameDarkAqua];
     web = [[DropWeb alloc] initWithFrame: win.contentView.bounds configuration: cfg];
     web.app = self; web.navigationDelegate = self; web.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [web setValue: @NO forKey: @"drawsBackground"];
