@@ -39,6 +39,12 @@ int main (int argc, char** argv)
     }
     CHECK (stable, "mur : distance exacte, sans oscillation");
 
+    const float comp = 0.7071f * DistanceLaw::stereo (3, true);
+    CHECK (std::abs (comp - 1.0f) < 1.0e-4f, "piste stereo : 0 dB a 2.5 m");
+    CHECK (std::abs (2 * DistanceLaw::bypass (3, false) * DistanceLaw::bypass (3, false) - 1.0f) < 1.0e-4f, "bypass mono : meme puissance qu'a l'entree");
+    CHECK (DistanceLaw::stereo (3, false) == 1.0f && DistanceLaw::bypass (3, true) == 1.0f, "mono actif et bypass stereo : inchanges");
+    CHECK (DistanceLaw::stereo (2, true) == 1.0f && DistanceLaw::bypass (2, false) == 1.0f && DistanceLaw::stereo (1, true) == 1.0f, "projets 0.4.49 / 0.4.50 et avant : inchanges");
+
     HrtfSet set;
     std::ifstream f (argc > 1 ? argv[1] : "hrtf.bin", std::ios::binary);
     const std::vector<char> bytes ((std::istreambuf_iterator<char> (f)), {});
