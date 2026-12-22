@@ -82,6 +82,13 @@ inline void removeBadSamples (juce::AudioBuffer<float>& buffer, int channels)
     }
 }
 
+// Ouverture (logo, 3 s) : une seule fois par session. Chaque instance garde un juce::SharedResourcePointer<IntroOnce> ;
+// quand la session se ferme, la derniere instance disparait, l'objet aussi, et l'ouverture revient a la session suivante.
+struct IntroOnce
+{
+    bool shown[2] = { false, false };   // [0] PANNER, [1] 8D ROOM (thread des messages seulement)
+};
+
 // Taille de la fenetre, gardee avec le projet (0 = taille d'origine)
 struct WindowSize
 {

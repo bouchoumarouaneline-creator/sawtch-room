@@ -42,6 +42,7 @@ private:
     std::vector<std::unique_ptr<juce::WebComboBoxParameterAttachment>> comboAtt;
     Tick tick;
     sawtchui::WindowSize& size;
+    juce::SharedResourcePointer<sawtchui::IntroOnce> introOnce;
     bool ready = false;   // vrai apres la construction : la taille vient alors de l'utilisateur
     std::unique_ptr<juce::FileChooser> chooser;
     void importHeadphones (juce::WebBrowserComponent::NativeFunctionCompletion done);

@@ -176,6 +176,7 @@ private:
     std::atomic<float> inMeter { 0.0f }, outMeterL { 0.0f }, outMeterR { 0.0f }, roomMeter { 0.0f };
 
     sawtchui::WindowSize uiSize;   // gardee dans le projet
+    juce::SharedResourcePointer<sawtchui::IntroOnce> introOnce;   // garde en vie tant que la session est ouverte
     juce::String lastTrackKey, lastMasterKey;
     int uiTick = 0;
 

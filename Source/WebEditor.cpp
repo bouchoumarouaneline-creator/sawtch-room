@@ -49,13 +49,20 @@ SawtchWebEditor::SawtchWebEditor (juce::AudioProcessor& p, juce::AudioProcessorV
     for (auto* id : kToggleIds) toggleRelays.push_back (std::make_unique<juce::WebToggleButtonRelay> (juce::String (id)));
     for (auto* id : kComboIds) comboRelays.push_back (std::make_unique<juce::WebComboBoxRelay> (juce::String (id)));
 
+    bool* const introShown = &introOnce->shown[role == "master" ? 1 : 0];
     auto options = juce::WebBrowserComponent::Options {}
                        .withNativeIntegrationEnabled()
                        .withInitialisationData ("role", role)
                        .withInitialisationData ("version", juce::String (JucePlugin_VersionString))
                        .withInitialisationData ("lang", langFile().loadFileAsString().trim().substring (0, 2))
+                       .withInitialisationData ("intro", *introShown ? "0" : "1")
                        .withResourceProvider ([this] (const juce::String& url) { return getResource (url); },
                                               std::optional<juce::String> (juce::String ("*")))  // ACAO: needed for import() of juce/index.js in WKWebView
+        .withNativeFunction ("introShown", [introShown] (const juce::Array<juce::var>&, juce::WebBrowserComponent::NativeFunctionCompletion done)
+        {
+            *introShown = true;   // appele quand l'ouverture commence vraiment
+            done (juce::var (true));
+        })
         .withNativeFunction ("licenseStatus", [] (const juce::Array<juce::var>&, juce::WebBrowserComponent::NativeFunctionCompletion done)
         {
             auto& lic = sawtchlic::License::get();

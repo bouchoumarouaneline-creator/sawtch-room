@@ -135,6 +135,7 @@ private:
     juce::String wantedPreset;     // casque choisi dans le projet : suivi par son nom, pas par son numero
     void followPreset();
     sawtchui::WindowSize uiSize;   // gardee dans le projet
+    juce::SharedResourcePointer<sawtchui::IntroOnce> introOnce;   // garde en vie tant que la session est ouverte
     bool scanned = false;
     int presetsVersion = 0, lastHpVersion = -1, scanTick = 0, uiTick = 0;
     juce::File presetDir;
