@@ -138,6 +138,11 @@ body[data-role=panner] .kns{gap:6px 2px;flex:0 0 auto}
 body[data-role=panner] .kn{width:82px}body[data-role=panner] .kn svg{width:60px;height:60px}body[data-role=panner] .kn b{font-size:12px}body[data-role=panner] .kn span{font-size:11px}
 body[data-role=panner] .grid{grid-template-rows:minmax(130px,1fr) auto auto!important}body[data-role=panner] .grid>#cStage{min-height:130px}
 body[data-role=master] #cLfe{display:none}
+/* 8D ROOM, ROOM card: never cut. Compact when the window is short, and it scrolls if it still does not fit */
+body[data-role=master] #cRoom{min-height:0;overflow-x:hidden;overflow-y:auto}body[data-role=master] #cRoom::after{bottom:0;right:0}#cRoom::-webkit-scrollbar{width:6px}#cRoom::-webkit-scrollbar-thumb{background:#38506a;border-radius:3px}#cRoom::-webkit-scrollbar-track{background:transparent}
+body[data-role=master] .kns.five{grid-template-columns:repeat(3,1fr);flex:1 0 auto}body[data-role=master] .kns.five .kn{width:68px}body[data-role=master] .kns.five .rbed{grid-column:1/-1}
+@media (max-height:800px){body[data-role=master] #cRoom{padding-top:7px;padding-bottom:3px}body[data-role=master] #cRoom h2{margin-bottom:4px}body[data-role=master] #cRoom .kn svg{width:36px;height:36px}body[data-role=master] #cRoom .rbed button{padding:1px 7px}body[data-role=master] #cRoom .kns{gap:2px;flex:1 0 auto}body[data-role=master] #cRoom .kn b{font-size:12px;line-height:1.2}body[data-role=master] #cRoom .kn span{font-size:10px}
+body[data-role=master] #cRoom .rbed{gap:2px 6px;flex-flow:row wrap}body[data-role=master] #cRoom .row select{padding-top:3px;padding-bottom:3px}body[data-role=master] #cRoom .row{margin-top:4px}body[data-role=master] #cRoom .rd{padding-top:4px;margin-top:auto;gap:2px}body[data-role=master] #cRoom .rd b{font-size:12px}body[data-role=master] #cRoom .rd span{font-size:10px;line-height:1.1;display:block}}
 body[data-role=panner] .grid>#cLfe{grid-area:lfe!important;flex-direction:row;align-items:center;gap:10px;padding:5px 12px}
 #cLfe .kn{width:auto!important;display:grid;grid-template-columns:auto 52px;align-items:center;column-gap:8px;text-align:start}#cLfe .kn svg{width:44px!important;height:44px!important;grid-row:1/3}#cLfe .kn b{align-self:end}#cLfe .kn span{align-self:start}#cLfe p{margin:0;flex:1;font-size:11px;line-height:1.35;color:var(--dim)}body[data-role=panner] .kns{align-content:start}
 /* ---- user presets bar ---- */
@@ -379,7 +384,7 @@ function updList(){for(const o of OBJS){if(!o.row)continue;const s=(o.g?'\u00b7 
 // ---- track badge (Panner)
 const trkLabel=()=>(S.trkFmt||'').replace('Stereo',t('st')).replace('Mono',t('mono')).replace('>','\u2192')||t(S.trkCh===2?'st':'mono');
 // ---- Panner on a multichannel track: OBJECT (moves L/R) or BED (moves every channel together)
-const roomOn=()=>ROLE==='panner'&&!!S.room&&S.bedCh.length>0,bedOn=()=>ROLE==='panner'&&(S.bed||S.room)&&S.bedCh.length>0,ak=()=>bedOn()?'bedAzimuth':'azimuth',ek=()=>bedOn()?'bedElevation':'elevation';
+const roomOn=()=>ROLE==='panner'&&!!S.room&&S.bedCh.length>0,bedOn=()=>ROLE==='panner'&&!!(S.bed||S.room)&&S.bedCh.length>0,ak=()=>bedOn()?'bedAzimuth':'azimuth',ek=()=>bedOn()?'bedElevation':'elevation';
 function setBed(v){const k=ak();S.bed=!!v;if(S.orb&&ak()!==k){Bridge.end(k);Bridge.begin(ak())}bedUi()}
 function bedUi(){const on=bedOn();$('bm').classList.toggle('hide',!S.bedCh.length);document.querySelectorAll('#bm button').forEach(b=>b.classList.toggle('on',b.dataset.v===(S.room?'2':S.bed?'1':'0')));$('rnote').classList.toggle('hide',!roomOn());lfeUi();
  $('k1').classList.toggle('hide',on);$('kb').classList.toggle('hide',!on||roomOn());kn.bedElevation.el.classList.toggle('off',!S.bedUp);
@@ -449,10 +454,11 @@ const cv=$('cv'),cx=cv.getContext('2d');let CW=1,CH=1;
 function fit(){const d=Math.min(2,devicePixelRatio||1);CW=cv.clientWidth||1;CH=cv.clientHeight||1;cv.width=Math.round(CW*d);cv.height=Math.round(CH*d);cx.setTransform(d,0,0,d,0,0);dirty=1}
 new ResizeObserver(fit).observe(cv);
 const C={yaw:.6,pitch:.35,ty:.6,tp:.35,zoom:1,drag:false,last:null};
-const VIEWS={free:[.6,.35],top:[0,1.5],front:[0,.04],side:[1.5708,.04],rear:[3.1416,.12]};
+// yaw 0 = camera behind the listener (left stays left); front = camera facing the listener, so left is on the right, as in reality
+const VIEWS={free:[.6,.35],top:[0,1.5],front:[3.1416,.04],side:[1.5708,.04],rear:[0,.12]};
 seg('cam',v=>{C.yaw=Math.atan2(Math.sin(C.yaw),Math.cos(C.yaw));C.ty=VIEWS[v][0];C.tp=VIEWS[v][1];if(C.ty-C.yaw>Math.PI)C.yaw+=TAU;else if(C.yaw-C.ty>Math.PI)C.yaw-=TAU;dirty=1});
 function P(x,y,z){const cy=Math.cos(C.yaw),sy=Math.sin(C.yaw),cp=Math.cos(C.pitch),sp=Math.sin(C.pitch),M_=Math.max(S.width,S.length,S.height);
- const X=x*cy-z*sy,Z=x*sy+z*cy,Y=y-S.height/2,Y2=Y*cp-Z*sp,Z2=Y*sp+Z*cp,D=M_*2.4/C.zoom,f=D/(D+Z2),sc=Math.min(CW,CH)/(M_*1.55)*C.zoom;
+ const X=x*cy-z*sy,Z=x*sy+z*cy,Y=y-S.height/2,Y2=Y*cp-Z*sp,Z2=Y*sp+Z*cp,D=M_*2.4/C.zoom,f=D/(D-Z2),sc=Math.min(CW,CH)/(M_*1.55)*C.zoom;
  return[CW/2+X*sc*f,CH/2-Y2*sc*f+CH*.03,f]}
 const QIMG=new Image(),SC=new Map();
 function qSprite(tint,glow){const s=128,o=document.createElement('canvas');o.width=o.height=s*2;const g=o.getContext('2d'),rg=g.createRadialGradient(s,s,4,s,s,s);
@@ -472,7 +478,7 @@ cv.onpointermove=e=>{if(!C.last)return;if(!e.buttons){endDrag();return}
  if(!C.drag&&!C.turn){if(Math.hypot(e.clientX-C.last[0],e.clientY-C.last[1])<4)return;C.turn=true;document.querySelectorAll('#cam button').forEach(b=>b.classList.remove('on'))}
  const dx=e.clientX-C.last[0],dy=e.clientY-C.last[1];C.last=[e.clientX,e.clientY];
  if(C.drag){const sg=Math.cos(C.yaw)>=0?1:-1;knobSet(C.k[0],S[C.k[0]]+dx*.6*sg,true);knobSet(C.k[1],S[C.k[1]]-dy*.5,true)}
- else{C.yaw+=dx*.008;C.pitch=clamp(C.pitch+dy*.006,0,1.55);C.ty=C.yaw;C.tp=C.pitch;dirty=1}};
+ else{C.yaw-=dx*.008;C.pitch=clamp(C.pitch+dy*.006,0,1.55);C.ty=C.yaw;C.tp=C.pitch;dirty=1}};
 const endDrag=()=>{if(C.drag)C.k.forEach(k=>Bridge.end(k));C.last=null;C.drag=false;cv.style.cursor='grab'};cv.onpointerup=endDrag;cv.onpointercancel=endDrag;cv.onlostpointercapture=()=>{if(C.last)endDrag()};
 cv.onwheel=e=>{e.preventDefault();C.zoom=clamp(C.zoom*(e.deltaY>0?.93:1.07),.6,2.2);dirty=1};
 const line=(a,b)=>{cx.beginPath();cx.moveTo(a[0],a[1]);cx.lineTo(b[0],b[1]);cx.stroke()};
