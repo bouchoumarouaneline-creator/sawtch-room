@@ -73,6 +73,10 @@ bool SawtchPannerProcessor::isBusesLayoutSupported (const BusesLayout& layouts) 
     const auto& in = layouts.getMainInputChannelSet();
     const auto& out = layouts.getMainOutputChannelSet();
     const bool inSimple = in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo();
+    // AU seulement : si toutes les entrees de 1 a 16 canaux vont vers le stereo, JUCE annonce "n'importe quelle entree"
+    // pour chaque sortie (donc 4 -> 5, refuse plus bas) et auval echoue. Sans le 9.0.6 (15 canaux), il annonce la vraie liste.
+    if (wrapperType == wrapperType_AudioUnit && in.size() == 15)
+        return false;
     if (out == juce::AudioChannelSet::stereo())
         return inSimple || sawtchlay::isBed (in);   // objet -> binaural, ou bed (tout format multicanal) -> binaural
     if (! sawtchlay::isBed (out))
