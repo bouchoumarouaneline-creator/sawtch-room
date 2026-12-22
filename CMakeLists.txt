@@ -89,6 +89,16 @@ endfunction()
 # 1) SAWTCH PANNER : 1 par piste
 sawtch_add_plugin(SawtchPanner "SAWTCH PANNER" Spnr PannerProcessor.cpp "Spatial;Fx")
 target_link_libraries(SawtchPanner PRIVATE SawtchHrtfData)
+# Nuendo ne propose un plugin comme panner de voie (mono/stereo -> 5.1, 7.1.4...) que si sa categorie est "Spatial|Fx",
+# dans cet ordre. JUCE 8.0.4 remet toujours Fx en premier : on retablit l'ordre, et le build s'arrete si ce n'est plus possible.
+foreach(prop COMPILE_DEFINITIONS INTERFACE_COMPILE_DEFINITIONS)
+    get_target_property(defs SawtchPanner ${prop})
+    string(REPLACE "Fx|Spatial" "Spatial|Fx" defs "${defs}")
+    if(NOT defs MATCHES "JucePlugin_Vst3Category=\"Spatial\\|Fx\"")
+        message(FATAL_ERROR "SAWTCH PANNER : categorie VST3 Spatial|Fx introuvable (${prop})")
+    endif()
+    set_target_properties(SawtchPanner PROPERTIES ${prop} "${defs}")
+endforeach()
 
 # 2) SAWTCH 8D ROOM : sur le bus master
 sawtch_add_plugin(SawtchRoom8D "SAWTCH 8D ROOM" Smst MasterProcessor.cpp "Fx")
