@@ -1,7 +1,7 @@
 // SAWTCH ADM RENDERER (offline) : ADM BWF (master Atmos / export Nuendo) -> stereo binaural WAV.
 // Meme moteur que SAWTCH PANNER / 8D ROOM (HRTF + salle + correction casque).
 //
-//   ./sawtch_adm in.wav out.wav [--hrtf file.bin] [--room 0.35] [--dry] [--dist 2.5] [--eq ParametricEQ.txt]
+//   ./sawtch_adm in.wav out.wav [--hrtf file.bin] [--room 0.35] [--dist 2.5] [--eq ParametricEQ.txt]
 //                [--peak -1] [--tail 2] [--info]
 #include <algorithm>
 #include <atomic>
@@ -281,8 +281,8 @@ static constexpr int kLaw = DistanceLaw::kLatest;
 int main (int argc, char** argv)
 {
     std::string in, out, hrtfPath = "hrtf_sadie_d2_48k.bin", eqPath;
-    float peakDb = 1000.0f, roomMix = 0.35f, dist = 2.5f, tailSec = 2.0f; bool info = false;
-    SpatialEngine::RoomSpec room;
+    float peakDb = 1000.0f, roomMix = 0.0f, dist = 2.5f, tailSec = 2.0f; bool info = false;
+    SpatialEngine::RoomSpec room;   // salle a 0 par defaut : le mix ADM contient deja la sienne ; --room pour en ajouter
     for (int i = 1; i < argc; ++i)
     {
         const std::string a = argv[i];
@@ -300,7 +300,7 @@ int main (int argc, char** argv)
     dist = std::max (0.25f, dist);
     if (in.empty() || (out.empty() && ! info))
     {
-        std::printf ("SAWTCH ADM RENDERER\nusage: sawtch_adm in.wav out.wav [--hrtf file.bin] [--room 0.35 | --dry] [--dist 2.5]\n"
+        std::printf ("SAWTCH ADM RENDERER\nusage: sawtch_adm in.wav out.wav [--hrtf file.bin] [--room 0.35] [--dist 2.5]\n"
                      "                  [--eq ParametricEQ.txt] [--peak -1] [--tail 2] [--info]\n");
         return 1;
     }
