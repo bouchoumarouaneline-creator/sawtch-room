@@ -24,12 +24,19 @@
 using namespace sawtch;
 
 // ------------------------------------------------------------------------------------------- ADM
-struct Block { double t0 = 0, t1 = 0; float x = 0, y = 1, z = 0; };
+struct Block
+{
+    double t0 = 0, t1 = 0;
+    float x = 0, y = 1, z = 0;      // cartesien
+    bool polar = false;             // vrai : az/el donnes par le fichier, a utiliser tels quels
+    float az = 0, el = 0;
+    float gain = 1.0f;              // lineaire
+    double interp = 0;              // duree du deplacement depuis le bloc precedent (s) ; 0 = saut
+};
 struct Chan
 {
     std::string id, type, label;
     std::vector<Block> blocks;
-    float sx = 0, sy = 1, sz = 0;   // position fixe (DirectSpeakers)
 };
 
 static double parseTime (const std::string& s)   // hh:mm:ss.fffff
@@ -56,12 +63,6 @@ static bool numberAfter (const std::string& s, const std::string& marker, float&
     return true;
 }
 
-static void polarToCart (float az, float el, float d, float& x, float& y, float& z)   // ADM : az + = gauche
-{
-    const float a = az * 0.0174532925f, e = el * 0.0174532925f;
-    x = -std::sin (a) * std::cos (e) * d; y = std::cos (a) * std::cos (e) * d; z = std::sin (e) * d;
-}
-
 static std::map<std::string, Chan> parseChannels (const std::string& xml)
 {
     std::map<std::string, Chan> out;
@@ -84,24 +85,39 @@ static std::map<std::string, Chan> parseChannels (const std::string& xml)
             Block k;
             k.t0 = parseTime (attr (bhead, "rtime"));
             k.t1 = k.t0 + parseTime (attr (bhead, "duration"));
-            float cart = 1.0f;
-            numberAfter (body, "<cartesian", cart);
-            float p1 = 0, p2 = 0, p3 = 1;
-            if (cart > 0.5f)
+            // les coordonnees presentes font foi (<cartesian> est facultatif, 0 par defaut dans la norme)
+            k.polar = body.find ("coordinate=\"X\"") == std::string::npos && body.find ("coordinate=\"azimuth\"") != std::string::npos;
+            if (k.polar)
             {
-                numberAfter (body, "coordinate=\"X\"", k.x); numberAfter (body, "coordinate=\"Y\"", k.y); numberAfter (body, "coordinate=\"Z\"", k.z);
+                numberAfter (body, "coordinate=\"azimuth\"", k.az); numberAfter (body, "coordinate=\"elevation\"", k.el);
             }
             else
             {
-                numberAfter (body, "coordinate=\"azimuth\"", p1); numberAfter (body, "coordinate=\"elevation\"", p2); numberAfter (body, "coordinate=\"distance\"", p3);
-                polarToCart (p1, p2, p3, k.x, k.y, k.z);
+                numberAfter (body, "coordinate=\"X\"", k.x); numberAfter (body, "coordinate=\"Y\"", k.y); numberAfter (body, "coordinate=\"Z\"", k.z);
+            }
+            if (numberAfter (body, "<gain", k.gain))
+            {
+                const auto g = body.find ("<gain");
+                if (attr (body.substr (g, body.find ('>', g) - g), "gainUnit") == "dB") k.gain = std::pow (10.0f, k.gain / 20.0f);
+            }
+            // BS.2127 : sans jumpPosition, l'objet glisse pendant tout le bloc ; avec, pendant interpolationLength (0 par defaut).
+            // Pas de glissement pour le premier bloc, ni apres un trou.
+            if (c.type == "Objects" && ! c.blocks.empty() && std::fabs (c.blocks.back().t1 - k.t0) < 0.001)
+            {
+                float jump = 0.0f;
+                numberAfter (body, "<jumpPosition", jump);
+                k.interp = k.t1 - k.t0;
+                if (jump > 0.5f)
+                {
+                    const auto j = body.find ("<jumpPosition");
+                    k.interp = std::min (k.interp, std::atof (attr (body.substr (j, body.find ('>', j) - j), "interpolationLength").c_str()));
+                }
             }
             auto sl = body.find ("<speakerLabel>");
             if (sl != std::string::npos) c.label = body.substr (sl + 14, body.find ('<', sl + 14) - sl - 14);
             c.blocks.push_back (k);
             b = be;
         }
-        if (! c.blocks.empty()) { c.sx = c.blocks[0].x; c.sy = c.blocks[0].y; c.sz = c.blocks[0].z; }
         out[c.id] = std::move (c);
         pos = end;
     }
@@ -147,6 +163,32 @@ static void cartToPolar (float x, float y, float z, float& az, float& el, float&
     else { el = 30.0f * elT / 45.0f; dist = rxy; }
 }
 
+static void blockAngles (const Block& b, float& az, float& el)
+{
+    if (b.polar) { az = wrapDeg (b.az); el = b.el; return; }
+    float d; cartToPolar (b.x, b.y, b.z, az, el, d);
+}
+
+// Position et gain d'une piste a l'instant t (i = bloc courant)
+static void stateAt (const std::vector<Block>& bl, size_t i, double t, float& az, float& el, float& gain)
+{
+    const Block& b = bl[i];
+    const double u = b.interp > 0.0 ? (t - b.t0) / b.interp : 1.0;
+    if (i == 0 || u >= 1.0) { blockAngles (b, az, el); gain = b.gain; return; }
+    const Block& a = bl[i - 1];
+    const float w = (float) std::max (0.0, u);
+    gain = a.gain + (b.gain - a.gain) * w;
+    if (! a.polar && ! b.polar)
+    {
+        float d; cartToPolar (a.x + (b.x - a.x) * w, a.y + (b.y - a.y) * w, a.z + (b.z - a.z) * w, az, el, d);
+        return;
+    }
+    float a0, e0, a1, e1;
+    blockAngles (a, a0, e0); blockAngles (b, a1, e1);
+    az = wrapDeg (a0 + wrapDeg (a1 - a0) * w);   // par le chemin le plus court
+    el = e0 + (e1 - e0) * w;
+}
+
 // Bed : le label (RC_L, RC_Lss...) donne le haut-parleur 7.1.4 standard ; sinon on convertit la position.
 static bool bedSpeaker (const std::string& label, float& az, float& el)
 {
@@ -170,7 +212,7 @@ static bool readWavHeader (std::ifstream& f, Wav& w)
 {
     char id[4]; uint32_t sz;
     f.read (id, 4); f.read ((char*) &sz, 4);
-    if (std::memcmp (id, "RIFF", 4) && std::memcmp (id, "BW64", 4)) return false;
+    if (std::memcmp (id, "RIFF", 4) && std::memcmp (id, "BW64", 4) && std::memcmp (id, "RF64", 4)) return false;
     char wave[4]; f.read (wave, 4);
     uint64_t ds64Data = 0;
     while (f.read (id, 4) && f.read ((char*) &sz, 4))
@@ -225,6 +267,7 @@ struct Track
     std::unique_ptr<SpatialEngine> eng;
     float fixedAz = 0, fixedEl = 0;
     size_t blk = 0;
+    float gain = 1.0f;   // gain ADM a la fin du bloc audio precedent
     std::string name;
     std::vector<float> lfeDelay; size_t lfePos = 0;
 };
@@ -280,6 +323,7 @@ int main (int argc, char** argv)
         t.isObject = it->second.type == "Objects";
         t.lfe = ! t.isObject && it->second.label.find ("LFE") != std::string::npos;
         t.name = it->second.label.empty() ? it->second.id : it->second.label;
+        if (! t.chan->blocks.empty()) t.gain = t.chan->blocks[0].gain;
         tracks.push_back (std::move (t));
     }
     const double dur = (double) w.dataBytes / ((w.bits / 8) * w.channels) / w.rate;
@@ -321,9 +365,7 @@ int main (int argc, char** argv)
         if (! t.isObject)
         {
             if (! bedSpeaker (t.name, t.fixedAz, t.fixedEl))
-            {
-                float d, az, el; cartToPolar (t.chan->sx, t.chan->sy, t.chan->sz, az, el, d); t.fixedAz = az; t.fixedEl = el;
-            }
+                blockAngles (t.chan->blocks.empty() ? Block() : t.chan->blocks[0], t.fixedAz, t.fixedEl);
         }
     }
 
@@ -353,7 +395,7 @@ int main (int argc, char** argv)
                 else { int32_t s; std::memcpy (&s, p, 4); v = (float) s / 2147483648.0f; }
                 pcm[c][i] = v;
             }
-        const double tNow = (double) pos / w.rate;
+        const double tNow = (double) pos / w.rate, tEnd = (double) (pos + n) / w.rate;
         std::vector<std::vector<float>> accL (nThreads, std::vector<float> (n, 0.0f)), accR (nThreads, std::vector<float> (n, 0.0f));
         auto work = [&] (int th)
         {
@@ -361,6 +403,22 @@ int main (int argc, char** argv)
             for (size_t k = (size_t) th; k < tracks.size(); k += (size_t) nThreads)
             {
                 Track& t = tracks[k];
+                const auto& bl = t.chan->blocks;
+                float az = t.fixedAz, el = t.fixedEl;
+                if (! bl.empty())
+                {
+                    float a, e, g;
+                    while (t.blk + 1 < bl.size() && bl[t.blk + 1].t0 <= tNow) ++t.blk;
+                    stateAt (bl, t.blk, tNow, a, e, g);
+                    if (t.isObject) { az = a; el = e; }
+                    // gain ADM : rampe jusqu'a sa valeur en fin de bloc audio (pas de clic)
+                    size_t ib = t.blk;
+                    while (ib + 1 < bl.size() && bl[ib + 1].t0 <= tEnd) ++ib;
+                    stateAt (bl, ib, tEnd, a, e, g);
+                    if (g != 1.0f || t.gain != 1.0f)
+                        for (int i = 0; i < n; ++i) pcm[t.index][i] *= t.gain + (g - t.gain) * (float) (i + 1) / (float) n;
+                    t.gain = g;
+                }
                 if (t.lfe)
                 {
                     for (int i = 0; i < n; ++i)
@@ -370,13 +428,6 @@ int main (int argc, char** argv)
                         accL[th][i] += v; accR[th][i] += v;
                     }
                     continue;
-                }
-                float az = t.fixedAz, el = t.fixedEl;
-                if (t.isObject)
-                {
-                    const auto& bl = t.chan->blocks;
-                    while (t.blk + 1 < bl.size() && bl[t.blk].t1 <= tNow) ++t.blk;
-                    float d; cartToPolar (bl[t.blk].x, bl[t.blk].y, bl[t.blk].z, az, el, d);
                 }
                 t.eng->setParams (az, el, dist, room, roomMix);
                 t.eng->process (pcm[t.index].data(), tl.data(), tr.data(), n);
