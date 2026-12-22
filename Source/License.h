@@ -8,12 +8,10 @@
 #include <atomic>
 #include <cstring>
 
+#include "LicensePublicKey.h"
+
 namespace sawtchlic
 {
-inline const char* kModulusHex = "a635d854829cfb88ad5afec9cc26071e9a1552ef49cd1901abcc8bdaead7088a8d67d552855dde1f3e354ec2cb588a33fdb3a40e33335d7134c3cd071ef0c5e7c6a1616488b96d299c9ac28f674c4f9047cb5663695ad5e35fccebe8463e5251f5a1b3300f4e0d63e72f6e90e0bb64ce57d0cb4a352d4df1cbcefa178a1124f00157de7d73cdc918d571aee385fa0d9675aca785e28dcc1c3742146a35e6d863e62131741e586d3387e82f9a696fa862c75fed03929731d29417b0bcdaec3b9a6e0876c521b5c44517361366a1cb8b6ca38bf83341f914bc57a93042a8327b72ed930bc02d987970535318412d6815edb31c0df69460c3b382ff2c961ba5b21b";
-inline const char* kExponentHex = "10001";
-inline const char* kTag = "SAWTCH-ROOM-LICENSE-1|";
-
 // Cle = "SAWTCH1." + email(hex UTF-8) + "." + signature(hex). Signature = SHA256(kTag + email)^d mod n.
 inline bool verifyKey (const juce::String& keyText, juce::String& emailOut)
 {

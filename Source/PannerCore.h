@@ -25,6 +25,7 @@ struct HrtfSet
     std::vector<float> azimuth, elevation;  // degres
     std::vector<float> ir;                  // [point][ch][tap]
     std::vector<float> vec;                 // [point][3] vecteurs unitaires
+    std::vector<float> pair;                // StereoCentre::table ; vide (timbre d'origine) : pas de milieu separe
 
     bool empty() const { return nPoints == 0; }
 
@@ -231,6 +232,7 @@ public:
         std::fill (ext.begin(), ext.end(), 0.0f);
         first = true;
         currentK = -1;
+        quiet = 0;
     }
 
     // azimut SOFA (+90 = gauche), elevation, distance en metres
@@ -269,7 +271,27 @@ private:
     static void fir (const float* __restrict extPtr, int n, const float* hrev, int taps, float* __restrict out)
     {
         std::fill (out, out + n, 0.0f);
-        for (int t = 0; t < taps; ++t)
+        int t = 0;
+        for (; t + 8 <= taps; t += 8)   // huit coefficients par passage, dans le meme ordre : meme resultat, au bit pres
+        {
+            const float* __restrict x = extPtr + t;
+            const float h0 = hrev[t], h1 = hrev[t + 1], h2 = hrev[t + 2], h3 = hrev[t + 3];
+            const float h4 = hrev[t + 4], h5 = hrev[t + 5], h6 = hrev[t + 6], h7 = hrev[t + 7];
+            for (int i = 0; i < n; ++i)
+            {
+                float y = out[i];
+                y += h0 * x[i];
+                y += h1 * x[i + 1];
+                y += h2 * x[i + 2];
+                y += h3 * x[i + 3];
+                y += h4 * x[i + 4];
+                y += h5 * x[i + 5];
+                y += h6 * x[i + 6];
+                y += h7 * x[i + 7];
+                out[i] = y;
+            }
+        }
+        for (; t < taps; ++t)
         {
             const float h = hrev[t];
             const float* __restrict x = extPtr + t;
@@ -302,14 +324,26 @@ private:
 
         // 2) historique + bloc
         std::memcpy (ext.data() + history, in, (size_t) n * sizeof (float));
+        bool silent = true;
+        for (int i = 0; i < n && silent; ++i) silent = in[i] == 0.0f;
+        quiet = silent ? std::min (quiet + n, history + n) : 0;
+        const bool idle = quiet >= history + n;   // rien dans l'historique ni dans le bloc : la convolution donnerait zero
 
         // 3) convolution (avec fondu enchaine si la HRIR a change)
-        reverseInto (set->hrir (k, 0), revL, taps);
-        reverseInto (set->hrir (k, 1), revR, taps);
-        fir (ext.data(), n, revL.data(), taps, outL);
-        fir (ext.data(), n, revR.data(), taps, outR);
+        if (idle)
+        {
+            std::fill (outL, outL + n, 0.0f);
+            std::fill (outR, outR + n, 0.0f);
+        }
+        else
+        {
+            reverseInto (set->hrir (k, 0), revL, taps);
+            reverseInto (set->hrir (k, 1), revR, taps);
+            fir (ext.data(), n, revL.data(), taps, outL);
+            fir (ext.data(), n, revR.data(), taps, outR);
+        }
 
-        if (currentK >= 0 && currentK != k)
+        if (! idle && currentK >= 0 && currentK != k)
         {
             reverseInto (set->hrir (currentK, 0), revL, taps);
             reverseInto (set->hrir (currentK, 1), revR, taps);
@@ -364,7 +398,7 @@ private:
     float tx = 1.0f, ty = 0.0f, tz = 0.0f, tGain = 1.0f;  // cible
     float cx = 1.0f, cy = 0.0f, cz = 0.0f, gain = 1.0f;   // etat lisse
     float air = 0.35f, tCut = 20000.0f, cut = 20000.0f, lpL = 0.0f, lpR = 0.0f;
-    int currentK = -1;
+    int currentK = -1, quiet = 0;   // quiet : echantillons nuls depuis le dernier son
     bool first = true;
 };
 

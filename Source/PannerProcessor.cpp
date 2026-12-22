@@ -38,9 +38,11 @@ SawtchPannerProcessor::SawtchPannerProcessor()
     pRoomOnly = apvts.getRawParameterValue ("roomOnly");
     pLfe = apvts.getRawParameterValue ("lfeSend");
 
-    hrtfOk = hrtfBase.loadFromMemory (HrtfData::hrtf_sadie_d2_48k_bin, (size_t) HrtfData::hrtf_sadie_d2_48k_binSize);
+    hrtf = sawtch::HrtfBank::get (HrtfData::hrtf_sadie_d2_48k_bin, (size_t) HrtfData::hrtf_sadie_d2_48k_binSize, 48000.0, true);
+    hrtfOk = hrtf != nullptr;
     jassert (hrtfOk);
 
+    apvts.state.setProperty ("tone", 1, nullptr);
     apvts.state.setProperty ("distLaw", kDistanceLaw, nullptr);
     regId = sawtch::Registry::makeId();
     slot = registry.acquire (regId);
@@ -186,15 +188,18 @@ void SawtchPannerProcessor::publishBed (int count, float roomLevel)
 
 void SawtchPannerProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    const juce::ScopedLock prepareGuard (prepareLock);
     sawtchlic::License::get().reloadIfInvalid();
     sampleRateHz = sampleRate;
     maxBlock = juce::jmax (1, samplesPerBlock);
 
-    engine.stop();  // le thread de fond utilise hrtfHost : on l'arrete avant de le modifier
+    engine.stop();  // le thread de fond utilise hrtf : on l'arrete avant de le modifier
     if (hrtfOk)
     {
-        hrtfHost = (std::abs (sampleRate - (double) hrtfBase.fs) < 1.0) ? hrtfBase : hrtfBase.resampledTo (sampleRate);
-        engine.prepare (&hrtfHost, sampleRate, maxBlock);
+        toneInUse = wantedTone();
+        if (auto set = sawtch::HrtfBank::get (HrtfData::hrtf_sadie_d2_48k_bin, (size_t) HrtfData::hrtf_sadie_d2_48k_binSize, sampleRate, toneInUse))
+            hrtf = set;
+        engine.prepare (hrtf.get(), sampleRate, maxBlock);
     }
 
     for (auto* v : { &inL, &inR, &dryL, &dryR, &outL, &outR })
@@ -225,7 +230,7 @@ void SawtchPannerProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     {
         auto spk = sawtchlay::speakersFor (getChannelLayoutOfBus (true, 0));
         spk[0].lfe = spk[1].lfe = true;   // L/R passent par le moteur d'objet : pas de HRTF fixe pour eux (entree nulle)
-        bedBinaural.prepare (&hrtfHost, sampleRate, maxBlock, spk);
+        bedBinaural.prepare (hrtf.get(), sampleRate, maxBlock, spk);
         bedL.assign ((size_t) maxBlock, 0.0f);
         bedR.assign ((size_t) maxBlock, 0.0f);
         bedZero.assign ((size_t) maxBlock, 0.0f);
@@ -235,7 +240,7 @@ void SawtchPannerProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     }
     if (hasBedInput() && hrtfOk)
     {
-        bedMotion.prepare (sawtchlay::speakersFor (getChannelLayoutOfBus (true, 0)), speakerChannels > 0 ? nullptr : &hrtfHost,
+        bedMotion.prepare (sawtchlay::speakersFor (getChannelLayoutOfBus (true, 0)), speakerChannels > 0 ? nullptr : hrtf.get(),
                            sampleRate, maxBlock, sawtch::SpatialEngine::kLatency);
         modeCopy.setSize (juce::jmax (getTotalNumInputChannels(), getTotalNumOutputChannels()), maxBlock);
         bedRunning = fixedBedIdle = false;
@@ -254,6 +259,36 @@ void SawtchPannerProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     modeMix.setCurrentAndTargetValue (bedModeOn() ? 1.0f : 0.0f);
     // le chemin haut-parleurs n'a pas la latence du convolueur de salle
     setLatencySamples (speakerChannels > 0 ? 0 : sawtch::SpatialEngine::kLatency);
+    const bool wasDown = toneDip.exchange (false);
+    toneFade.reset (sampleRate, 0.03);
+    toneFade.setCurrentAndTargetValue (wasDown ? 0.0f : 1.0f);
+    toneHold.store (wasDown ? (int) (sampleRate * 0.02) : 0);
+    prepared = true;
+}
+
+// Thread message. Timbre change dans le projet : on descend le son, puis (au passage suivant) on change de HRTF.
+// now : projet qu'on ouvre, sans attendre. Sortie haut-parleurs : pas de HRTF, rien a faire.
+void SawtchPannerProcessor::followTone (bool now)
+{
+    const juce::ScopedLock guard (prepareLock);
+    if (! prepared || ! hrtfOk || speakerChannels > 0 || wantedTone() == toneInUse) { toneDip.store (false); return; }
+    if (! now && ! toneDip.exchange (true)) return;
+    // calcule avant la coupure : prepareToPlay le retrouve tout pret
+    const auto ready = sawtch::HrtfBank::get (HrtfData::hrtf_sadie_d2_48k_bin, (size_t) HrtfData::hrtf_sadie_d2_48k_binSize, sampleRateHz, wantedTone());
+    toneDip.store (true);
+    suspendProcessing (true);
+    prepareToPlay (sampleRateHz, maxBlock);
+    suspendProcessing (false);
+}
+
+void SawtchPannerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    render (buffer);
+    const int hold = toneHold.load();
+    toneFade.setTargetValue (toneDip.load() || hold > 0 ? 0.0f : 1.0f);
+    if (hold > 0) toneHold.store (juce::jmax (0, hold - buffer.getNumSamples()));
+    if (toneFade.isSmoothing() || toneFade.getTargetValue() < 1.0f)
+        toneFade.applyGain (buffer, buffer.getNumSamples());
 }
 
 sawtch::SpatialEngine::RoomSpec SawtchPannerProcessor::currentRoom (const sawtch::MasterInfo& master) const
@@ -266,7 +301,7 @@ sawtch::SpatialEngine::RoomSpec SawtchPannerProcessor::currentRoom (const sawtch
     return room;
 }
 
-void SawtchPannerProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void SawtchPannerProcessor::render (juce::AudioBuffer<float>& buffer)
 {
     juce::ScopedNoDenormals noDenormals;
 
@@ -722,6 +757,8 @@ void SawtchPannerProcessor::publishNow (float level, float roomLevel)
 void SawtchPannerProcessor::timerCallback()
 {
     readDistanceLaw();
+    readTone();
+    followTone (false);
     updateBedSlots();
     const bool audioAlive = sawtch::Registry::nowMs() - lastAudioMs.load (std::memory_order_relaxed) < 400;
     if (audioAlive)
@@ -771,7 +808,7 @@ void SawtchPannerProcessor::pushToUi (juce::WebBrowserComponent& web)
         format = in == out ? in : in + " > " + out;
     }
     const bool refresh = (uiTick++ % 30) == 0;
-    const juce::String trackKey = name + "|" + juce::String ((juce::int64) colour) + "|" + juce::String (channels) + "|" + format + "|" + juce::String (distLaw.load());
+    const juce::String trackKey = name + "|" + juce::String ((juce::int64) colour) + "|" + juce::String (channels) + "|" + format + "|" + juce::String (distLaw.load()) + (wantedTone() ? "n" : "o");
     if (trackKey != lastTrackKey || refresh)
     {
         lastTrackKey = trackKey;
@@ -797,6 +834,7 @@ void SawtchPannerProcessor::pushToUi (juce::WebBrowserComponent& web)
             lift = lift || d.el > 30.0f;
         o->setProperty ("u", lift);
         o->setProperty ("d", distLaw.load());
+        o->setProperty ("t", speakerChannels > 0 ? -1 : wantedTone() ? 1 : 0);   // timbre au casque ; -1 : sortie haut-parleurs, sans HRTF
         o->setProperty ("x", lfeOut >= 0);   // la sortie a un canal LFE : bouton LFE actif
         web.emitEventIfBrowserIsVisible ("track", juce::var (o.get()));
     }
@@ -847,6 +885,8 @@ void SawtchPannerProcessor::setStateInformation (const void* data, int sizeInByt
             apvts.replaceState (juce::ValueTree::fromXml (*xml));   // sans "distLaw" : projet d'avant la version 2
             if (! apvts.state.hasProperty ("distLaw")) apvts.state.setProperty ("distLaw", 1, nullptr);
             readDistanceLaw();
+            readTone();
+            followTone (true);   // sans "tone" : HRTF d'origine
         }
 }
 

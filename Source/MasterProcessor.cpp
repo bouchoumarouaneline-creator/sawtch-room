@@ -45,7 +45,9 @@ SawtchMasterProcessor::SawtchMasterProcessor()
     presetDir = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("SAWTCH").getChildFile ("headphones");
     presetDir.createDirectory();
     scanPresets();
-    hrtfOk = hrtfBase.loadFromMemory (HrtfData::hrtf_sadie_d2_48k_bin, (size_t) HrtfData::hrtf_sadie_d2_48k_binSize);
+    hrtf = sawtch::HrtfBank::get (HrtfData::hrtf_sadie_d2_48k_bin, (size_t) HrtfData::hrtf_sadie_d2_48k_binSize, 48000.0, true);
+    hrtfOk = hrtf != nullptr;
+    apvts.state.setProperty ("tone", 1, nullptr);
     masterId = (std::uint32_t) sawtch::Registry::makeId() | 1u;
     lastInfo = currentInfo();
     publishRoom (false);
@@ -89,7 +91,12 @@ sawtch::MasterInfo SawtchMasterProcessor::currentInfo() const
 
 void SawtchMasterProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    const juce::ScopedLock prepareGuard (prepareLock);
     sawtchlic::License::get().reloadIfInvalid();
+    toneDip.store (false);
+    toneFade.reset (sampleRate, 0.03);
+    toneFade.setCurrentAndTargetValue (1.0f);
+    toneHold.store (0);
     sampleRateHz = sampleRate;
     maxBlock = juce::jmax (1, samplesPerBlock);
     bedChannels = 0;
@@ -97,8 +104,10 @@ void SawtchMasterProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     {
         const auto set = getChannelLayoutOfBus (true, 0);
         const auto spk = sawtchlay::speakersFor (set);
-        hrtfHost = (std::abs (sampleRate - (double) hrtfBase.fs) < 1.0) ? hrtfBase : hrtfBase.resampledTo (sampleRate);
-        bed.prepare (&hrtfHost, sampleRate, maxBlock, spk);
+        toneInUse = wantedTone();
+        if (auto set = sawtch::HrtfBank::get (HrtfData::hrtf_sadie_d2_48k_bin, (size_t) HrtfData::hrtf_sadie_d2_48k_binSize, sampleRate, toneInUse))
+            hrtf = set;
+        bed.prepare (hrtf.get(), sampleRate, maxBlock, spk);
         mixRoom.prepare (spk, nullptr, sampleRate, maxBlock, 0);
         bedL.assign ((size_t) maxBlock, 0.0f);
         bedR.assign ((size_t) maxBlock, 0.0f);
@@ -331,6 +340,16 @@ void SawtchMasterProcessor::processBed (juce::AudioBuffer<float>& buffer, int n)
                 bedR[(size_t) i] = useBinaural ? w * bedR[(size_t) i] + (1.0f - w) * foldR[(size_t) i] : foldR[(size_t) i];
             }
         }
+        const int hold = toneHold.load();
+        toneFade.setTargetValue (toneDip.load() || hold > 0 ? 0.0f : 1.0f);
+        if (hold > 0) toneHold.store (juce::jmax (0, hold - m));
+        if (toneFade.isSmoothing() || toneFade.getTargetValue() < 1.0f)
+            for (int i = 0; i < m; ++i)
+            {
+                const float g = toneFade.getNextValue();
+                bedL[(size_t) i] *= g;
+                bedR[(size_t) i] *= g;
+            }
         headphoneStage (bedL.data(), bedR.data(), m);
 
         const bool fading = w0 > 0.0f || w1 > 0.0f;
@@ -382,8 +401,31 @@ void SawtchMasterProcessor::headphoneStage (float* pl, float* pr, int n)
     eq.process (pl, pr, n);
 }
 
+// Thread message. Le casque descend a zero, puis (au passage suivant) on echange le rendu ; les haut-parleurs ne bougent pas.
+void SawtchMasterProcessor::followTone (bool now)
+{
+    const juce::ScopedLock guard (prepareLock);
+    if (bedChannels == 0 || wantedTone() == toneInUse) { toneDip.store (false); return; }
+    if (! now && ! toneDip.exchange (true)) return;
+    auto set = sawtch::HrtfBank::get (HrtfData::hrtf_sadie_d2_48k_bin, (size_t) HrtfData::hrtf_sadie_d2_48k_binSize, sampleRateHz, wantedTone());
+    if (set == nullptr) return;
+    sawtch::BedBinaural next;
+    next.prepare (set.get(), sampleRateHz, maxBlock, sawtchlay::speakersFor (getChannelLayoutOfBus (true, 0)));
+    {
+        const juce::ScopedLock audio (getCallbackLock());   // tres court : un simple echange
+        std::swap (bed, next);
+        std::swap (hrtf, set);
+        toneInUse = wantedTone();
+        toneFade.setCurrentAndTargetValue (0.0f);
+        toneHold.store ((int) (sampleRateHz * 0.02));
+        toneDip.store (false);
+    }
+}
+
 void SawtchMasterProcessor::timerCallback()
 {
+    readTone();
+    followTone (false);
     if (sawtch::Registry::nowMs() - lastAudioMs.load (std::memory_order_relaxed) > 400)
     {
         for (auto& v : meterHold) v = 0.0f;
@@ -472,6 +514,7 @@ void SawtchMasterProcessor::pushToUi (juce::WebBrowserComponent& web)
     m->setProperty ("f", outSet.size() > 2 ? sawtchlay::formatName (outSet) : juce::String());   // vide : pas de sortie haut-parleurs
     // piste multicanal : format du bed ("7.1.2") qui recoit la salle ; vide en stereo
     m->setProperty ("r", getTotalNumInputChannels() > 2 ? sawtchlay::formatName (getChannelLayoutOfBus (true, 0)) : juce::String());
+    m->setProperty ("t", getTotalNumInputChannels() > 2 ? (wantedTone() ? 1 : 0) : -1);   // timbre au casque ; -1 : bus stereo, sans HRTF
     web.emitEventIfBrowserIsVisible ("meters", juce::var (m.get()));
 }
 #endif
@@ -503,6 +546,8 @@ void SawtchMasterProcessor::setStateInformation (const void* data, int sizeInByt
                 wantedPreset = xml->getStringAttribute ("hpName");   // vide : projet d'avant, on garde le numero
             }
             followPreset();
+            readTone();
+            followTone (true);   // sans "tone" : projet d'avant, HRTF d'origine
         }
 }
 

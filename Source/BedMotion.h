@@ -52,7 +52,7 @@ public:
         if (binaural)
         {
             direct.prepare (hrtf, fs, maxBlock, spk);
-            roomRig.prepare (hrtf, fs, maxBlock, vbap.layout());
+            roomRig.prepare (hrtf, fs, maxBlock, vbap.layout(), false);   // la salle est deja diffuse
             for (auto* v : { &dL, &dR, &rL, &rR })
                 v->assign ((size_t) maxBlock, 0.0f);
             delayL.prepare (latency);

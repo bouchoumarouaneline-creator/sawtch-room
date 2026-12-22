@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "PannerCore.h"
+#include "StereoCentre.h"
 
 namespace sawtch
 {
@@ -228,7 +229,7 @@ class BedBinaural
 public:
     static constexpr float kLfeGain = 0.35f;
 
-    void prepare (const HrtfSet* hrtf, double sampleRate, int maxBlockSize, const std::vector<SpeakerDef>& spk)
+    void prepare (const HrtfSet* hrtf, double sampleRate, int maxBlockSize, const std::vector<SpeakerDef>& spk, bool splitCentre = true)
     {
         spks = spk;
         maxBlock = std::max (1, maxBlockSize);
@@ -242,19 +243,48 @@ public:
         }
         tmpL.assign ((size_t) maxBlock, 0.0f);
         tmpR.assign ((size_t) maxBlock, 0.0f);
+        // L, R, C : chaque son commun a L et R sort d'une seule direction, sa place entre L et R (HRTF au timbre naturel)
+        centre = StereoCentre();
+        split = splitCentre && ! hrtf->pair.empty() && isFront (spk);
+        if (split)
+        {
+            centre.prepare (&hrtf->pair, sampleRate);
+            for (auto& v : front) v.assign ((size_t) maxBlock, 0.0f);
+            for (int k = 0; k < 2; ++k)
+            {
+                inner[k].prepare (hrtf, sampleRate, maxBlock);
+                inner[k].setTarget (innerAngle (k), 0.0f, 1.0f);
+            }
+        }
+    }
+
+    static bool isFront (const std::vector<SpeakerDef>& s)
+    {
+        if (s.size() < 3) return false;
+        const float az[3] = { StereoCentre::kSpread, -StereoCentre::kSpread, 0.0f };
+        for (size_t i = 0; i < 3; ++i)
+            if (s[i].lfe || std::abs (s[i].az - az[i]) > 0.5f || std::abs (s[i].el) > 0.5f) return false;
+        return true;
     }
 
     void reset()
     {
         for (auto& p : panners) p.reset();
+        if (split) for (auto& p : inner) p.reset();
+        centre.reset();
     }
 
-    void setAir (float amount) { for (auto& p : panners) p.setAir (amount); }
+    void setAir (float amount) { for (auto& p : panners) p.setAir (amount); for (auto& p : inner) p.setAir (amount); }
 
     // deplace un haut-parleur virtuel (lisse par le panneur) ; sans effet sur le LFE
     void setDirection (int channel, float az, float el, float dist)
     {
         if (! spks[(size_t) channel].lfe) panners[(size_t) channel].setTarget (az, el, dist);
+        if (split && channel == 2)
+        {
+            centre.setDirection (az, el);
+            for (int k = 0; k < 2; ++k) inner[k].setTarget (az + innerAngle (k), el, dist);
+        }
     }
 
     // in[canal][i] ; sortie stereo
@@ -265,6 +295,18 @@ public:
         {
             const int m = std::min (maxBlock, n - done);
             for (int i = 0; i < m; ++i) outL[done + i] = outR[done + i] = 0.0f;
+            if (split)
+            {
+                float* f[StereoCentre::kFeeds];
+                for (int k = 0; k < StereoCentre::kFeeds; ++k) f[k] = front[k].data();
+                centre.process (in[0] + done, in[1] + done, f, m);
+                for (int i = 0; i < m; ++i) f[2][i] += in[2][done + i];
+                for (int k = 0; k < 2; ++k)
+                {
+                    inner[k].process (f[1 + 2 * k], tmpL.data(), tmpR.data(), m);
+                    for (int i = 0; i < m; ++i) { outL[done + i] += tmpL[(size_t) i]; outR[done + i] += tmpR[(size_t) i]; }
+                }
+            }
             for (size_t c = 0; c < spks.size(); ++c)
             {
                 if (spks[c].lfe)
@@ -277,7 +319,7 @@ public:
                     }
                     continue;
                 }
-                panners[c].process (in[c] + done, tmpL.data(), tmpR.data(), m);
+                panners[c].process (split && c < 3 ? front[c == 0 ? 0 : c == 1 ? 4 : 2].data() : in[c] + done, tmpL.data(), tmpR.data(), m);
                 for (int i = 0; i < m; ++i)
                 {
                     outL[done + i] += tmpL[(size_t) i];
@@ -291,7 +333,12 @@ public:
 private:
     std::vector<SpeakerDef> spks;
     std::vector<BinauralPanner> panners;
-    std::vector<float> tmpL, tmpR;
+    static float innerAngle (int k) { return StereoCentre::feedAngle (1 + 2 * k); }
+
+    std::vector<float> tmpL, tmpR, front[StereoCentre::kFeeds];
+    BinauralPanner inner[2];   // +15 et -15 degres du centre
+    StereoCentre centre;
+    bool split = false;
     int maxBlock = 512;
 };
 

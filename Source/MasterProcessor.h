@@ -9,6 +9,7 @@
 #include "BedCore.h"
 #include "BedMotion.h"
 #include "HeadphoneEQ.h"
+#include "HrtfBank.h"
 #include "LayoutUtil.h"
 #include "SharedRegistry.h"
 #include "WebEditor.h"
@@ -84,8 +85,18 @@ private:
     juce::SmoothedValue<float> xfGain;
 
     // Entree "bed" multicanal (5.1 / 7.1 / 7.1.2 / 7.1.4) : chaque canal = haut-parleur virtuel (HRTF) -> stereo
-    sawtch::HrtfSet hrtfBase, hrtfHost;
+    // timbre au casque, comme SAWTCH PANNER : "tone" dans le projet, 1 = naturel, 0 ou absent = HRTF d'origine
+    sawtch::HrtfPtr hrtf;
     sawtch::BedBinaural bed;
+    std::atomic<bool> toneDip { false };
+    juce::SmoothedValue<float> toneFade { 1.0f };
+    std::atomic<int> toneHold { 0 };            // echantillons de silence apres le changement : les nouvelles HRTF se remplissent
+    juce::CriticalSection prepareLock;
+    bool toneInUse = true;
+    std::atomic<bool> toneWanted { true };      // copie de "tone", lisible par tous les threads
+    void readTone() { toneWanted.store ((int) apvts.state.getProperty ("tone", 0) > 0); }
+    bool wantedTone() const { return toneWanted.load(); }
+    void followTone (bool now);
     bool hrtfOk = false;
     int bedChannels = 0, maxBlock = 512;
     std::vector<float> bedL, bedR;

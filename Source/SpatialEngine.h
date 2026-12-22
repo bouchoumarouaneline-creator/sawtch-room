@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "RoomCore.h"
+#include "StereoCentre.h"
 
 namespace sawtch
 {
@@ -38,6 +39,14 @@ public:
         maxBlock = std::max (1, maxBlockSize);
         panner.prepare (set, fs, maxBlock);
         panner2.prepare (set, fs, maxBlock);
+        split = ! set->pair.empty();
+        centre = StereoCentre();   // ne garde rien du jeu precedent
+        if (split)
+        {
+            for (auto& p : inner) p.prepare (set, fs, maxBlock);
+            centre.prepare (&set->pair, fs);
+            for (auto& v : feed) v.assign ((size_t) maxBlock, 0.0f);
+        }
         for (auto* v : { &dL, &dR, &rL, &rR, &oL, &oR, &dL2, &dR2, &mixBuf })
             v->assign ((size_t) maxBlock, 0.0f);
         delayL.prepare (kLatency);
@@ -85,7 +94,7 @@ public:
     }
 
     // absorption de l'air (DistanceLaw::air), avant setParams
-    void setAir (float amount) { panner.setAir (amount); panner2.setAir (amount); }
+    void setAir (float amount) { panner.setAir (amount); panner2.setAir (amount); for (auto& p : inner) p.setAir (amount); }
 
     // Thread audio, a chaque bloc. azSofa : +90 = gauche. mix : 0..1 (0 = pas de salle)
     void setParams (float azSofa, float elDeg, float distM, const RoomSpec& room, float mix)
@@ -99,6 +108,8 @@ public:
         const float a2 = stereo ? azSofa - spread : azSofa;
         panner.setTarget (a1, elDeg, eff);
         panner2.setTarget (a2, elDeg, eff);
+        for (int k = 0; k < 3; ++k) inner[k].setTarget (azSofa + StereoCentre::feedAngle (k + 1), elDeg, eff);
+        if (split) centre.setDirection (azSofa, elDeg);
         targetGain = roomOn ? mix : 0.0f;
 
         reqAz.store (azSofa, std::memory_order_relaxed);
@@ -215,8 +226,22 @@ private:
         {
             for (int i = 0; i < m; ++i) mixBuf[(size_t) i] = 0.5f * (inL[i] + inR[i]);
             roomIn = mixBuf.data();
-            panner.process (inL, dL.data(), dR.data(), m);
-            panner2.process (inR, dL2.data(), dR2.data(), m);
+            const float *a = inL, *b = inR;
+            if (split)   // chaque son commun a L et R sort d'une seule direction, sa place dans la stereo
+            {
+                float* f[StereoCentre::kFeeds];
+                for (int k = 0; k < StereoCentre::kFeeds; ++k) f[k] = feed[k].data();
+                centre.process (inL, inR, f, m);
+                a = f[0]; b = f[4];
+            }
+            panner.process (a, dL.data(), dR.data(), m);
+            panner2.process (b, dL2.data(), dR2.data(), m);
+            if (split)
+                for (int k = 0; k < 3; ++k)   // rL/rR : libres ici, la salle les remplit plus bas
+                {
+                    inner[k].process (feed[k + 1].data(), rL.data(), rR.data(), m);
+                    for (int i = 0; i < m; ++i) { dL2[(size_t) i] += rL[(size_t) i]; dR2[(size_t) i] += rR[(size_t) i]; }
+                }
             for (int i = 0; i < m; ++i)
             {
                 dL[(size_t) i] = 0.7071f * (dL[(size_t) i] + dL2[(size_t) i]);
@@ -301,7 +326,10 @@ private:
     double fs = 48000.0;
     int maxBlock = 512;
 
-    BinauralPanner panner, panner2;
+    BinauralPanner panner, panner2, inner[3];   // inner : +15, 0, -15 degres
+    StereoCentre centre;
+    bool split = false;   // piste stereo : chaque son a sa place (HRTF au timbre naturel)
+    std::vector<float> feed[StereoCentre::kFeeds];
     Delay delayL, delayR;
     std::vector<float> dL, dR, rL, rR, oL, oR, dL2, dR2, mixBuf;
     bool stereo = false;

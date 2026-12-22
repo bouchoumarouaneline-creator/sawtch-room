@@ -8,6 +8,7 @@
 
 #include "BedCore.h"
 #include "BedMotion.h"
+#include "HrtfBank.h"
 #include "LayoutUtil.h"
 #include "LfeSend.h"
 #include "PluginCommon.h"
@@ -80,7 +81,18 @@ private:
     std::atomic<float>* pRoomOnly = nullptr;
     std::atomic<float>* pLfe = nullptr;
 
-    sawtch::HrtfSet hrtfBase, hrtfHost;
+    // Timbre au casque : 1 = naturel (celui du mix), 0 = HRTF d'origine. Garde dans le projet ("tone") : un projet d'avant garde son son.
+    sawtch::HrtfPtr hrtf;
+    std::atomic<bool> toneDip { false };        // le son descend a zero avant le changement de HRTF (pas de clic)
+    juce::SmoothedValue<float> toneFade { 1.0f };
+    std::atomic<int> toneHold { 0 };            // echantillons de silence apres le changement : les nouvelles HRTF se remplissent
+    juce::CriticalSection prepareLock;
+    bool toneInUse = true, prepared = false;
+    std::atomic<bool> toneWanted { true };      // copie de "tone", lisible par tous les threads
+    void readTone() { toneWanted.store ((int) apvts.state.getProperty ("tone", 0) > 0); }
+    bool wantedTone() const { return toneWanted.load(); }
+    void followTone (bool now);
+    void render (juce::AudioBuffer<float>& buffer);
     sawtch::SpatialEngine engine;
     sawtch::Delay dryDelayL, dryDelayR;
     bool hrtfOk = false;

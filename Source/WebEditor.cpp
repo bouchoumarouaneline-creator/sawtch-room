@@ -113,6 +113,11 @@ SawtchWebEditor::SawtchWebEditor (juce::AudioProcessor& p, juce::AudioProcessorV
             state.state.setProperty ("distLaw", sawtch::DistanceLaw::kLatest, nullptr);   // projet d'avant : l'utilisateur choisit le nouveau niveau de distance
             done (juce::var (true));
         })
+        .withNativeFunction ("toneSet", [&state] (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion done)
+        {
+            state.state.setProperty ("tone", ! args.isEmpty() && (bool) args[0] ? 1 : 0, nullptr);   // timbre au casque : 1 naturel, 0 HRTF d'origine
+            done (juce::var (true));
+        })
         .withNativeFunction ("presetLoad", [role, &state] (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion done)
         {
             const auto name = args.isEmpty() ? juce::String() : cleanName (args[0].toString());
