@@ -32,7 +32,7 @@ Puis Rescan dans le Plug-in Manager. Les plugins demandent une cle de licence (g
 
 **Distance** : loi inverse du carre, -6 dB a chaque doublement. 0 dB a 2.5 m (valeur de depart ; 1 m pour un bed), +6 dB au plus de pres.
 Le niveau du son direct est affiche en haut de la carte ; en dore, avec la distance reelle, quand le mur arrete l'objet (agrandir la salle).
-Un projet fait avant la version 0.4.49 garde son ancien son ; le bouton "Distance" pres des presets passe la piste au nouveau niveau.
+Un projet garde le son de la version qui l'a cree (avant 0.4.49 ; 0.4.49 et 0.4.50 : pistes stereo 3 dB plus bas) ; le bouton "Distance" pres des presets passe la piste au niveau actuel.
 
 Le bouton Bypass du DAW commande le Bypass du plugin (sans clic, latence conservee).
 
@@ -66,6 +66,8 @@ Le **son** reste dans le chemin normal du DAW ; seules les metadonnees (nom, cou
 Lances par GitHub avant chaque build ; un echec bloque la livraison.
 ```bash
 python3 tests/check_ui.py      # interface <-> plugins : parametres, plages, fonctions, evenements, traductions
+# niveaux de SAWTCH ADM :
+c++ -O2 -std=c++17 -pthread -ISource tools/adm/sawtch_adm.cpp -o /tmp/sawtch_adm && python3 tests/test_adm.py /tmp/sawtch_adm Resources/hrtf_sadie_d2_48k.bin
 for t in core room engine registry eq lfe bed distance; do
   g++ -O2 -std=c++17 -pthread -ISource tests/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t Resources/hrtf_sadie_d2_48k.bin
 done
