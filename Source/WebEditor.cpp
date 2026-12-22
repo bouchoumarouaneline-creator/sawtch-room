@@ -5,6 +5,7 @@
 #include <UIData.h>
 #include "HeadphoneEQ.h"
 #include "License.h"
+#include "PannerCore.h"
 #include <cstring>
 
 namespace
@@ -109,7 +110,7 @@ SawtchWebEditor::SawtchWebEditor (juce::AudioProcessor& p, juce::AudioProcessorV
         })
         .withNativeFunction ("distUpdate", [&state] (const juce::Array<juce::var>&, juce::WebBrowserComponent::NativeFunctionCompletion done)
         {
-            state.state.setProperty ("distLaw", 2, nullptr);   // projet d'avant : l'utilisateur choisit le nouveau niveau de distance
+            state.state.setProperty ("distLaw", sawtch::DistanceLaw::kLatest, nullptr);   // projet d'avant : l'utilisateur choisit le nouveau niveau de distance
             done (juce::var (true));
         })
         .withNativeFunction ("presetLoad", [role, &state] (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion done)

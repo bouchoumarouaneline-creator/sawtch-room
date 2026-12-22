@@ -190,6 +190,12 @@ struct HrtfSet
 struct DistanceLaw
 {
     static constexpr float kRef = 2.5f, kNear = 1.25f;
+    // versions enregistrees dans le projet : 1 = avant 0.4.49 ; 2 = 0.4.49 et 0.4.50 ; 3 = piste stereo et bypass mono au bon niveau
+    static constexpr int kLatest = 3;
+    // les moteurs multiplient chaque cote d'une piste stereo par 0.7071 : la version 3 rend ces 3 dB (son direct ET salle)
+    static float stereo (int version, bool stereoIn) { return version > 2 && stereoIn ? 1.41421356f : 1.0f; }
+    // bypass d'une piste mono : elle sort sur L et R, donc -3 dB sur chacun pour garder la meme puissance
+    static float bypass (int version, bool stereoIn) { return version > 2 && ! stereoIn ? 0.70710678f : 1.0f; }
     // gain de la source (son direct ET salle) ; le 1/d reste applique par les moteurs
     static float source (int version, float dist) { return version < 2 ? 1.0f : kRef * std::min (1.0f, std::max (dist, 0.25f) / kNear); }
     static float air (int version) { return version < 2 ? 0.35f : 0.06f; }

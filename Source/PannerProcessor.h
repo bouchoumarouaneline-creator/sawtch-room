@@ -128,7 +128,7 @@ private:
     double sampleRateHz = 48000.0;
     std::vector<float> inL, inR, dryL, dryR, outL, outR;
     // version de la loi de distance (DistanceLaw), gardee dans le projet : un projet d'avant garde son son
-    static constexpr int kDistanceLaw = 2;
+    static constexpr int kDistanceLaw = sawtch::DistanceLaw::kLatest;
     std::atomic<int> distLaw { kDistanceLaw };
     void readDistanceLaw() { distLaw.store ((int) apvts.state.getProperty ("distLaw", 1)); }
     juce::SmoothedValue<float> srcGain;

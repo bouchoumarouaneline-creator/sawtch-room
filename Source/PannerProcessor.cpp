@@ -208,7 +208,7 @@ void SawtchPannerProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     stW.reset (sampleRate, 0.03);   stW.setCurrentAndTargetValue (0.0f);
     stPan.reset (sampleRate, 0.02); stPan.setCurrentAndTargetValue (0.0f);
     srcGain.reset (sampleRate, 0.02);
-    srcGain.setCurrentAndTargetValue (sawtch::DistanceLaw::source (distLaw, pDist->load()));
+    srcGain.setCurrentAndTargetValue (sawtch::DistanceLaw::source (distLaw, pDist->load()) * sawtch::DistanceLaw::stereo (distLaw, getTotalNumInputChannels() > 1));
     stGain.reset (sampleRate, 0.02); stGain.setCurrentAndTargetValue (1.0f);
     speakerChannels = bedChannels = 0;
     gainsInit = false;
@@ -491,7 +491,8 @@ void SawtchPannerProcessor::processBinaural (juce::AudioBuffer<float>& buffer, b
     float inRoom = dist;   // la salle garde l'objet entre ses murs
     if (law > 1 && mix > 0.001f) inRoom = juce::jmin (dist, sawtch::wallDistance (room.lx, room.ly, room.lz, -az, el));
     const float eff = mix > 0.001f ? sawtch::fitDistance (room.lx, room.ly, room.lz, -az, el, inRoom) : dist;
-    srcGain.setTargetValue (sawtch::DistanceLaw::source (law, eff));
+    srcGain.setTargetValue (sawtch::DistanceLaw::source (law, eff) * sawtch::DistanceLaw::stereo (law, stereoIn));
+    const float dryGain = sawtch::DistanceLaw::bypass (law, stereoIn);
     engine.setAir (sawtch::DistanceLaw::air (law));
     engine.setParams (-az, el, inRoom, room, mix);
     wet.setTargetValue (pBypass->load() > 0.5f ? 0.0f : 1.0f);
@@ -560,8 +561,8 @@ void SawtchPannerProcessor::processBinaural (juce::AudioBuffer<float>& buffer, b
             }
             const float pl = (1.0f - sw) * outL[(size_t) i] + sw * sl;
             const float pr = (1.0f - sw) * outR[(size_t) i] + sw * sr;
-            float l = w * pl + (1.0f - w) * dryL[(size_t) i];
-            float r = w * pr + (1.0f - w) * dryR[(size_t) i];
+            float l = w * pl + (1.0f - w) * dryGain * dryL[(size_t) i];
+            float r = w * pr + (1.0f - w) * dryGain * dryR[(size_t) i];
             if (withBed)
             {
                 l += bedDelayL.process (bedL[(size_t) i]);
@@ -607,7 +608,8 @@ void SawtchPannerProcessor::processSpeakers (juce::AudioBuffer<float>& buffer)
     const int law = distLaw.load();
     if (law > 1 && mix > 0.001f) dist = juce::jmin (dist, sawtch::wallDistance (room.lx, room.ly, room.lz, az, el));
     const float eff = mix > 0.001f ? sawtch::fitDistance (room.lx, room.ly, room.lz, az, el, dist) : dist;
-    const float source = sawtch::DistanceLaw::source (law, eff);
+    const float source = sawtch::DistanceLaw::source (law, eff) * sawtch::DistanceLaw::stereo (law, stereoIn);
+    const float dryGain = sawtch::DistanceLaw::bypass (law, stereoIn);
     const float distGain = source / juce::jmax (eff, 0.25f);
     const float cutTarget = sawtch::DistanceLaw::cutoff (eff, sawtch::DistanceLaw::air (law));
     srcGain.setTargetValue (source);
@@ -667,8 +669,8 @@ void SawtchPannerProcessor::processSpeakers (juce::AudioBuffer<float>& buffer)
             inL[(size_t) i] *= w;
             inR[(size_t) i] *= w;
             roomIn[(size_t) i] *= w * srcGain.getNextValue();
-            dryL[(size_t) i] *= 1.0f - w;
-            dryR[(size_t) i] *= 1.0f - w;
+            dryL[(size_t) i] *= (1.0f - w) * dryGain;
+            dryR[(size_t) i] *= (1.0f - w) * dryGain;
         }
 
         for (int c = 0; c < nOut; ++c)
