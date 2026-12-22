@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SAWTCH ADM</title>
+<style>
+:root{--bg:#06060f;--panel:#0c0c1a;--line:#2d2c55;--text:#fafafa;--dim:#b6b5d2;--maj:#5650fa;--hot:#f5b82e;--clip:#ff5d5d;--acc:#8b88ff;--btn:#15152a;--hf:Orbitron,Eurostile,"Avenir Next",system-ui,sans-serif}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font:13px/1.35 Inter,system-ui,sans-serif;-webkit-user-select:none;user-select:none;overflow:hidden;cursor:default}
+.win{height:100%;padding:10px;display:grid;grid-template-rows:auto 1fr auto;gap:10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.bar{display:flex;gap:10px;align-items:center;padding:8px 14px}.sp{flex:1}
+.brand{font:700 16px/1 var(--hf);letter-spacing:.2em;display:flex;align-items:center;white-space:nowrap}.brand em{font-style:normal;color:var(--hot)}.brand small{display:block;margin-top:4px;font:500 9px/1 var(--hf);letter-spacing:.1em;color:var(--dim)}
+.brand img{height:34px;width:34px;margin-inline-end:11px;border-radius:22%;box-shadow:0 0 0 1px #5151dc,0 0 12px rgba(86,80,250,.45)}
+button,select,input,textarea{font:inherit;color:var(--text);background:var(--btn);border:1px solid var(--line);border-radius:5px;padding:6px 10px}
+button:hover:not(:disabled),select:hover{filter:brightness(1.25)}button:disabled{opacity:.4}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.pri{background:var(--maj);border-color:var(--maj);font-weight:600}
+.seg{display:flex}.seg button{border-radius:0;margin-inline-start:-1px}.seg button:first-child{border-start-start-radius:5px;border-end-start-radius:5px}.seg button:last-child{border-start-end-radius:5px;border-end-end-radius:5px}.seg .on{background:var(--maj)}
+.main{display:grid;grid-template-columns:300px 1fr;gap:10px;min-height:0}
+.list{display:flex;flex-direction:column;min-height:0}.list h2{margin:0;padding:10px 12px;font:600 12px/1.2 var(--hf);letter-spacing:.08em;color:var(--dim);display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line)}
+.list h2 button{padding:2px 8px;font:11px system-ui;letter-spacing:0}
+#rows{overflow-y:auto;flex:1;padding:4px}
+.r{display:grid;grid-template-columns:10px 1fr auto auto;gap:8px;align-items:center;padding:5px 8px;border-radius:5px;position:relative}.r.sel{background:#1a1938}.r.off{opacity:.45}
+.r i{width:10px;height:10px;border-radius:50%}.r i.b{border-radius:2px}.r b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;unicode-bidi:plaintext}.r small{color:var(--dim);font-size:11px;font-variant-numeric:tabular-nums;direction:ltr;display:block;text-align:start}
+.r button{width:26px;padding:3px 0;font-size:11px;font-weight:700}.r .m.on{background:var(--clip);border-color:var(--clip);color:#000}.r .s.on{background:var(--hot);border-color:var(--hot);color:#000}
+.r u{position:absolute;left:26px;right:80px;bottom:1px;height:2px;background:var(--acc);transform-origin:left;transform:scaleX(0);border-radius:1px}
+.stage{position:relative;min-height:0;overflow:hidden}#cv{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
+#cam{position:absolute;top:10px;inset-inline-end:10px}#cam button{padding:4px 9px;font-size:12px}
+#sum{position:absolute;top:14px;inset-inline-start:14px;color:var(--dim);font-size:12px;pointer-events:none}
+.empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;background:rgba(6,6,15,.82)}.empty h1{font:600 20px/1.3 var(--hf);margin:0}.empty p{margin:0;color:var(--dim);max-width:460px}.empty .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center}
+.empty textarea{width:min(460px,90%);height:90px;font:11px ui-monospace,monospace;-webkit-user-select:text;user-select:text;direction:ltr}
+.trans{display:grid;grid-template-columns:auto 1fr auto;gap:12px 14px;align-items:center;padding:10px 14px;direction:ltr}
+.trans .play{width:46px;height:38px;font-size:15px;padding:0}.tm{font:500 14px/1 ui-monospace,monospace;font-variant-numeric:tabular-nums}.tm span{color:var(--dim)}
+input[type=range]{-webkit-appearance:none;appearance:none;height:6px;padding:0;border:0;border-radius:3px;background:linear-gradient(90deg,var(--maj) var(--f,0%),#23224a var(--f,0%));width:100%}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;background:#fff;border:3px solid var(--acc)}
+.foot{grid-column:1/-1;display:flex;gap:12px;align-items:center;flex-wrap:wrap}.foot label{display:flex;gap:8px;align-items:center;color:var(--dim)}.foot select{max-width:230px;-webkit-appearance:none;appearance:none;padding-inline-end:26px;background:var(--btn) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23b6b5d2' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 9px center}html[dir=rtl] .foot select{background-position:left 9px center}#vol{width:110px}
+.vu{width:150px}.vu div{height:7px;background:#1a1938;border-radius:2px;margin:3px 0;overflow:hidden}.vu i{display:block;height:100%;width:100%;transform-origin:left;transform:scaleX(0);background:linear-gradient(90deg,var(--acc) 70%,var(--hot) 92%,var(--clip))}
+#clip{visibility:hidden;background:var(--clip);color:#000;border:0;font-size:11px;font-weight:700;padding:4px 7px}#clip.on{visibility:visible}
+#msg{position:fixed;left:50%;transform:translateX(-50%);bottom:130px;max-width:80%;padding:10px 16px;background:#1a1938;border:1px solid var(--acc);border-radius:8px;z-index:9;display:flex;gap:12px;align-items:center}#msg.bad{border-color:var(--clip)}
+.job{display:flex;gap:10px;align-items:center}.job progress{width:130px;accent-color:var(--acc)}
+.hide{display:none!important}body.drag .win{outline:3px dashed var(--acc);outline-offset:-6px}
+</style>
+</head>
+<body>
+<div class="win">
+ <header class="card bar">
+  <div class="brand"><img alt="" src="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAASABIAAD/4QBARXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAAqACAAQAAAABAAAAWKADAAQAAAABAAAAWAAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/+IB2ElDQ19QUk9GSUxFAAEBAAAByAAAAAAEMAAAbW50clJHQiBYWVogB+AAAQABAAAAAAAAYWNzcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPbWAAEAAAAA0y0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJZGVzYwAAAPAAAAAkclhZWgAAARQAAAAUZ1hZWgAAASgAAAAUYlhZWgAAATwAAAAUd3RwdAAAAVAAAAAUclRSQwAAAWQAAAAoZ1RSQwAAAWQAAAAoYlRSQwAAAWQAAAAoY3BydAAAAYwAAAA8bWx1YwAAAAAAAAABAAAADGVuVVMAAAAIAAAAHABzAFIARwBCWFlaIAAAAAAAAG+iAAA49QAAA5BYWVogAAAAAAAAYpkAALeFAAAY2lhZWiAAAAAAAAAkoAAAD4QAALbPWFlaIAAAAAAAAPbWAAEAAAAA0y1wYXJhAAAAAAAEAAAAAmZmAADypwAADVkAABPQAAAKWwAAAAAAAAAAbWx1YwAAAAAAAAABAAAADGVuVVMAAAAgAAAAHABHAG8AbwBnAGwAZQAgAEkAbgBjAC4AIAAyADAAMQA2/8AAEQgAWABYAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMAAgICAgICAwICAwQDAwMEBQQEBAQFBgUFBQUFBggGBgYGBgYICAgICAgICAkJCQkJCQsLCwsLDAwMDAwMDAwMDP/bAEMBAgICAwMDBQMDBQwIBwgMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDP/dAAQABv/aAAwDAQACEQMRAD8A+C7SzUKBirzWfy8rxW1pll5uDit+XTQI+lf6B4bK26V0j59yPIdW01HiYgV4R4msvKZ8DFfUOpW23cmK8H8Y2uC2B61+U+IGVRVBzS1OmhLU8OYYYit3av8AwiwbHP8AaB5/7Y/X+lY9whSUgjFbZ/5FQcH/AI/zzzjPlf7uP/Hq/neSs2j0znaKKKQBRRS4PpQAlFFFAH//0PlvRrYCMHFbs0Y2YqDT49kQFW5jxgV/pnQpxhRSZ8w9Wec61HhzgVo/DD9njxn8e/Gdt4T8K2xZpSGubmQEQWsAOHmmYdFHYdWOAASa9i+F/wAFfFfxk8X2/hrw3bF2ch7idwRDbQg4aWVscKOw6k4AyTX7u/CP4afDn4BaNpngDQ5Il1XVt7STOALrUJYIy8shA5EaLnaPuqCByxJP8r+MPGtCm5ZXhJrnb95/y36er6HvYHCuK9pNX7L9X5H83H7f37O/g39nXxz4d8F+D/NlQeHra4vrqY5e6vHmmEs23ogIVQqLwAByTkn4UIH/AAiw5XP28nquf9UPxr9cv+CwA/4vVo5/6l62/wDR89fkbk/8IoBnj+0Dxk/88fTd/wCy1+CZTOUqL5nfV/mztxC1XovyOeoortfBHgjXfHGu2egaBZzX17fTJBBBCheSSRzhVVRySTXfXrwowdSo7JGUIOb5Yh4J8Ea94412z0DQLOa+vr6ZIIIIELySSOcKqqOSSa/QD9p/9iS3/Zq+Avg/xP4iuGn8Za/qMy6hFGwNtZwLAHS3XH35AxJkfOM/KvA3N+vP7G37HHg/9lvwtF49+IbWr+MryNEknlKmHTROQi28DHgzOWCu45JOxOMlvIP+Cv8A/wAkl8G/9he6/wDScV8vVxtWrP2jdrONo9bOSV3666frt3QhFe4lffX0XQ/mxYYYj3pKfJ99vrTK+tR5zP/R+e4UIUAV638KPhH4o+LPie38O+HrcuzkNPOwIit4QfmllbsB+ZPAya5/w34etvEOpQ6ZpsV08r8ux2bI0BOXc9gOPqeBX6s+AviT8F/2fPg59psF/wCJwcJcWrlftt/dheHyOkA7Hog45Y/N/bnirxfjstw1PL8qpOVeromlfl+7q+l/U8rLsPGbc5a2/r7js769+FX7F3wqJAWfUJ1+VflW71S7Vep67Ikz/uovqx+b4a/Zg+Mnir4yftdWXiTxPcmWSW01AQwqSIreIWz7Iol7Kv5k8nJJNfKvxz+LV98VfEtx4i8T3N3LLJlYokKCGCMfdiiXnCj9epJJNeo/sANpR/aP0r7H9o3/AGLUMebsxj7PJ/d56Yr+fM+4EnleR1MdmKcsRJxeuvLeS69+7PXo4pSqOEOzu++n5HB/8Ff/APktOj/9i9bf+j56/IzLf8IoOuPt5HT/AKZf7v8A7NX7Cf8ABXL+x/8AhdOjjURclv8AhH7b/U7MY+0Tf3u+M1+YngrwSvjdbLw/4fstQvri+1FYbe3hWN7iS4eMKqqoGSCa/LsvxEKOGnUqOyUpfmzWrTc5RjHsvyOJ8EeCNd8b69Z6BoNnNfXt9MkEEEKF5JJHOFVVHJJNf0y/sn/sofD79jv4fXHxa+LVxaReJYrQz3l5OQ0OlQsvMEB53TNnazLksTsTjJax+yx+yh8Nf2O/Alz8WvifPbw+IIrQz3d5dsjR6VCw5ghIGGmbIVmXJY/ImQSW/KH9tf8Abhf9oHXW8PaZJqGn+D9OmP2SyhZFNwwOPtNx1y5XO1eiDgckk+ZWrVsXWVlr0Xb+9Lz7L/h1tGMYRaT06vv5L+v+D7N8S/22tc/aI/aI8I+HtBaXT/Bmn+IbFbKyzhrhhcov2m5xwXYfdXogOBzkn6l/4K//APJJfBv/AGF7r/0nWvw0+CXiXwjoPxV8K61evfLHbavYTSMfLYALOhY4HJ+gr9c/+Cn/AMdvhb8Q/hz4T0rQr26uZYdUuZHVYWiIXyAM5lAB5xwKxngfYYiUFduTg797S1+5Giq80Yvoub5XR+Bcn+sb6mmV0Mh8LHcVGoZ7cw+3/wBeq/8AxTvpffnDX2qPKP/S9oPhzSfhT4bIt4zPdSjPIAluZR3P91F/ID1J5+SPFOoa1q+oy3+sOWlkOAOQqKOiIOwH/wBfrX6La14fi1mV7m8+eVhgcYCjsqjsBXyx8UfBqadDJPGuNuT0r998EPpD5DxXmUsInzVpvd7/APDGvEHCmOyumqlVe6fF3iOPCk19Sf8ABPYf8ZJ6Qf8Apx1D/wBJnr5q8SxbkbFfUP8AwT5hx+0XpMnpZagP/JZ6/RfG6g/7IrW6OP8A6UjyMrf7x+j/ACIv+Co/gvXPHP7RPhvQfD9nLfXt5otnBBBAheSSR7icKqqBkkk19ufso/ss+BP2O/hrP8T/AItXNpF4git2u7y7nIaHSo2QAwQHndMw+VmUZYnYmRy32J4t8O/DDwZ4jv8A4+eNngt7rStMW1F/d42WdvGXZvJHXzJC5XjLHhV6kH+d79uP9tTXvj/JJpegGbTfCGnag0NlZ5Ia4Kxn/SLnA2lzk7VzhBwMnJP8UUqFeVR03q+ZtLok2/el59l/w6+ic4uKa0Vkm+/kv6/4OP8Atw/tw+IP2gvEEnh7w9JLp3gzTpW+xWW7DXDDI+03OOC5H3V5CA4GTkn81pZXmcu5yTRLK8rl3OSajr63BYKOHhZat7vqzgq1XN+RteG2K+I9JIOP9Otf/Ry19j/tbu39j+Hcn/l8uv8A0WtfG/hz/kYtJ/6/7X/0ctfqL4y8BaJ421DSLnXx51to081yLY48uZ3VQvmn+4uMle/fjOdajSkmzO7Pkz4HfAw695PjHxnARpgw9nZSDBuvSWUdovQfx/7vX6q/4VZ8M/8AoWtL/wC/C18vfHH45f2l5/gnwRPtsUzFe30Jx52ODDAR0jHRmH3ug+Xr8q/br/8A5+p/+/r/AONHJKWrdhH/0/vV48CvDfjFaCXRHKjkqa97nFeaePdP+36RImM8Gv5H+j5nEMo8QMvrydot2Z+58a4Z4jJq0UtVqfmHrVqZA6Eeor3r9i/xN4f8BfGy18ReKb2LTtNstP1GWaeY4VQLZ8AdyzHAVQCSSABmvO/FGkPZX0qMuFJOK8y1OyO0leK/294x4eo8RZVKnGdo1EndfefzbhMQ6U+Y9j/bR/ao8Q/HXUH0bR3lsPCdjI32OyzhpmGR9ouMHBcj7q9EHA5yT+XuvWTjw6zOBu+3nsM48r86+lNTtd4dX5ry/wAT6co8NMBn/j+Jxz18r/ex/wCO1/PnEXAWEy3DKGFj6vq35norFyqS12Pm8gqcGkrVvrUo5rLII61+S1aThJxZ0p3Njw4QPEWlE8AX1tyf+uy19PfHb45nVHufBfgu4IsgzR399GeZznDQwsP+WfZmH3ug+Xr8kgE9KlWBjWfs+ZpjIaKvCycinfYXrb6vU7Cuj//U+/JWzXPatEsto6N0Irck71j6j/x7P+Nf598L1pxz7Bzi7PnR/SWYQTwdVPsz4w+JekwpJI4AB5r5r1NVCHNfVXxP/wCWn418qax901/vv4WYmpX4Xoyqu7sj+T8bFRxU0u55VqhHmNivPfEpjPh1lyM/bTx/2y+n9a7/AFL77V5v4k/5AZ/6/D/6Kr5vjN/uX6l0tzwfU1XecVzrKM10WpfeNc83Wv5szBL2jPTp7CogJrZtbdWxWTF1FdBZ08DCLkrhJmnDZKRnFT/YV9KtQfcqavraeGp8q0MLs//Z"><div>SAWTCH <em>ADM</em><small id="ver"></small></div></div>
+  <button id="open" data-i="open"></button>
+  <b id="fn" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;unicode-bidi:plaintext;min-width:0"></b><span class="sp"></span>
+  <button id="licb" class="hide" data-i="licB"></button>
+  <div class="job hide" id="job"><span id="jobt"></span><progress id="jobp" max="1"></progress><button id="jobx" data-i="cancel"></button></div>
+  <button id="exp" class="pri" disabled data-i="exp"></button>
+  <div class="seg" id="lang"><button data-v="en">EN</button><button data-v="fr">FR</button><button data-v="ar">ع</button></div>
+ </header>
+ <main class="main">
+  <section class="card list"><h2><span data-i="tracks"></span><span class="sp"></span><button id="all" class="hide" data-i="all"></button></h2><div id="rows"></div></section>
+  <section class="card stage"><canvas id="cv" role="img" aria-label="3D room"></canvas><div id="sum"></div>
+   <div class="seg" id="cam"><button data-v="free" class="on">3D</button><button data-v="top" data-i="top"></button><button data-v="front" data-i="front"></button><button data-v="side" data-i="side"></button><button data-v="rear" data-i="rear"></button></div>
+   <div class="empty" id="empty"><h1 data-i="drop"></h1><p data-i="dropS"></p><button class="pri" id="open2" data-i="open"></button></div>
+   <div class="empty hide" id="st"><h1 data-i="stT"></h1><b id="stn" style="unicode-bidi:plaintext"></b><p data-i="stS"></p><div class="row"><span data-i="stA"></span><input type="range" id="sur" min="-6" max="12" step="1" value="6" style="width:190px;direction:ltr"><span id="surv" dir="ltr"></span></div><div class="row"><button id="stx" data-i="back"></button><button class="pri" id="stgo" data-i="stG"></button></div></div>
+   <div class="empty hide" id="lic"><h1 data-i="licT"></h1><p data-i="licS"></p><textarea id="lick" spellcheck="false" aria-label="Licence" placeholder="SAWTCH1.…"></textarea><div class="row"><button id="licx" data-i="back"></button><button class="pri" id="licgo" data-i="licG"></button></div></div>
+  </section>
+ </main>
+ <footer class="card trans">
+  <div style="display:flex;gap:8px"><button class="play" id="stop" disabled aria-label="Stop">■</button><button class="play pri" id="play" disabled aria-label="Play">▶</button></div>
+  <input type="range" id="seek" min="0" max="1" step="0.001" value="0" disabled aria-label="Position">
+  <div class="tm"><b id="t0">0:00.0</b> <span id="t1">/ 0:00.0</span></div>
+  <div class="foot">
+   <label><span data-i="hp"></span><select id="hps"></select></label><button id="hpi" data-i="imp"></button><label><span data-i="tone"></span></label><div class="seg" id="tone"><button data-v="1" data-i="natural"></button><button data-v="0" data-i="raw"></button></div><span class="sp"></span>
+   <label><span data-i="vol"></span><input type="range" id="vol" min="-40" max="6" step="0.5" value="0"><span id="volv" style="width:52px"></span></label>
+   <div class="vu"><div><i id="vl"></i></div><div><i id="vr"></i></div></div><button id="clip">CLIP</button>
+  </div>
+ </footer>
+</div>
+<div id="msg" class="hide" role="status"><span id="msgt"></span><button id="msgb" class="hide" data-i="reveal"></button></div>
+<script>
+(()=>{'use strict';
+const $=i=>document.getElementById(i),TAU=Math.PI*2,clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const T={
+en:{open:"Open…",exp:"Export for headphones",cancel:"Cancel",tracks:"TRACKS",all:"Play all",top:"Top",front:"Front",side:"Side",rear:"Back",drop:"Drop an ADM file here",dropS:"You can also drop a stereo file (WAV, AIFF, MP3, M4A) to turn it into ADM 7.1.2.",stT:"This file is stereo",stS:"Turn it into ADM 7.1.2: voice, kick and bass stay in front; reverb and wide sounds go around and above you.",stA:"Around level",stG:"Create ADM",back:"Back",licT:"Licence needed",licS:"Listening is free. To export or create an ADM, paste your SAWTCH licence key, the same one as the plug-ins.",licG:"Activate",licB:"Licence",licOk:"Licence activated",licBad:"This licence key is not valid.",hp:"Headphones",imp:"Import…",none:"No correction",tone:"Tone",natural:"Natural",raw:"3D",toneT:"Natural keeps the tone of your mix. 3D uses the original head measurement: more colour, stronger height and back cues.",vol:"Volume",reveal:"Show in Finder",obj:"objects",bed:"bed channels",loading:"Opening…",jexp:"Exporting",jconv:"Creating ADM",expMut:"Export (without muted tracks)",okexp:"Export ready:",okconv:"ADM created:",clipT:"The sound is above 0 dBFS. Lower the volume, then click here.",busy:"Wait until the current job ends.",noadm:"This file has no usable ADM data.",format:"This WAV format is not supported (16, 24 or 32 bits only).",unreadable:"This file cannot be read.",mono:"This file is mono. Open an ADM or a stereo file.",multi:"This is a multichannel file without ADM data. Open an ADM or a stereo file.",long:"This file is too long.",device:"The sound output cannot be opened.",hpbad:"This headphone file cannot be used. Choose an AutoEq ParametricEQ .txt file.",write:"The file could not be saved. Check the folder and the free space.",same:"Choose another name: this is the original file.",silent:"Nothing to export: everything is silent.",canceled:"Cancelled."},
+fr:{open:"Ouvrir…",exp:"Exporter pour casque",cancel:"Annuler",tracks:"PISTES",all:"Tout jouer",top:"Haut",front:"Face",side:"Côté",rear:"Arrière",drop:"Glisse un fichier ADM ici",dropS:"Tu peux aussi glisser un fichier stéréo (WAV, AIFF, MP3, M4A) pour le transformer en ADM 7.1.2.",stT:"Ce fichier est stéréo",stS:"Le transformer en ADM 7.1.2 : voix, kick et basse restent devant ; la reverb et les sons larges vont autour et au-dessus.",stA:"Niveau autour",stG:"Créer l'ADM",back:"Retour",licT:"Licence nécessaire",licS:"L'écoute est libre. Pour exporter ou créer un ADM, colle ta clé de licence SAWTCH, la même que pour les plug-ins.",licG:"Activer",licB:"Licence",licOk:"Licence activée",licBad:"Cette clé de licence n'est pas valide.",hp:"Casque",imp:"Importer…",none:"Sans correction",tone:"Timbre",natural:"Naturel",raw:"3D",toneT:"Naturel garde le timbre de ton mix. 3D utilise la mesure de tête d'origine : plus de couleur, hauteur et arrière plus marqués.",vol:"Volume",reveal:"Voir dans le Finder",obj:"objets",bed:"canaux de bed",loading:"Ouverture…",jexp:"Export",jconv:"Création de l'ADM",expMut:"Exporter (sans les pistes muettes)",okexp:"Export prêt :",okconv:"ADM créé :",clipT:"Le son dépasse 0 dBFS. Baisse le volume, puis clique ici.",busy:"Attends la fin de l'opération en cours.",noadm:"Ce fichier n'a pas de données ADM utilisables.",format:"Ce format WAV n'est pas géré (16, 24 ou 32 bits seulement).",unreadable:"Ce fichier est illisible.",mono:"Ce fichier est mono. Ouvre un ADM ou un fichier stéréo.",multi:"Fichier multicanal sans données ADM. Ouvre un ADM ou un fichier stéréo.",long:"Ce fichier est trop long.",device:"La sortie son ne s'ouvre pas.",hpbad:"Ce fichier casque n'est pas utilisable. Choisis un fichier AutoEq ParametricEQ .txt.",write:"Le fichier n'a pas pu être enregistré. Vérifie le dossier et l'espace libre.",same:"Choisis un autre nom : c'est le fichier d'origine.",silent:"Rien à exporter : tout est muet.",canceled:"Annulé."},
+ar:{open:"افتح…",exp:"صدّر للكاسك",cancel:"إلغاء",tracks:"التراكات",all:"شغّل الكل",top:"الفوق",front:"القدّام",side:"الجنب",rear:"اللور",drop:"جرّ ملف ADM لهنا",dropS:"تقدر حتى تجرّ ملف ستيريو (WAV، AIFF، MP3، M4A) باش تحولو لـ ADM 7.1.2.",stT:"هاد الملف ستيريو",stS:"حوّلو لـ ADM 7.1.2: الصوت والكيك والباص كيبقاو القدّام، والـ reverb والأصوات الواسعة كيمشيو على جنابك وفوق منك.",stA:"مستوى الدوران",stG:"صاوب ADM",back:"رجوع",licT:"خاص الرخصة",licS:"السماع فابور. باش تصدّر ولا تصاوب ADM، لصق مفتاح الرخصة ديال SAWTCH، نفس ديال البلوجينات.",licG:"فعّل",licB:"الرخصة",licOk:"الرخصة تفعّلات",licBad:"هاد المفتاح ماشي صحيح.",hp:"الكاسك",imp:"استورد…",none:"بلا تصحيح",tone:"الطابع",natural:"طبيعي",raw:"3D",toneT:"طبيعي كيخلي الطابع ديال الميكس ديالك. 3D كيستعمل القياس الأصلي ديال الراس: تلوين كثر، والفوق واللور باينين كثر.",vol:"الصوت",reveal:"شوفو فـ Finder",obj:"objects",bed:"قنوات bed",loading:"كيتفتح…",jexp:"كيتصدّر",jconv:"كيتصاوب ADM",expMut:"صدّر (بلا التراكات المكتومين)",okexp:"التصدير واجد:",okconv:"ADM تصاوب:",clipT:"الصوت فايت 0 dBFS. نقص الصوت، ومن بعد كليكي هنا.",busy:"تسنى حتى تسالي الخدمة لي دايرة دابا.",noadm:"هاد الملف ما فيهش معلومات ADM صالحة.",format:"هاد النوع ديال WAV ما كيخدمش (غير 16، 24 ولا 32 bits).",unreadable:"هاد الملف ما كيتقراش.",mono:"هاد الملف mono. افتح ADM ولا ملف ستيريو.",multi:"ملف فيه بزاف ديال القنوات بلا ADM. افتح ADM ولا ملف ستيريو.",long:"هاد الملف طويل بزاف.",device:"مخرج الصوت ما بغاش يتفتح.",hpbad:"هاد الملف ديال الكاسك ما صالحش. ختار ملف AutoEq ParametricEQ ‏.txt.",write:"الملف ما تسجلش. شوف الدوسي والبلاصة الخاوية.",same:"ختار سمية أخرى: هادا هو الملف الأصلي.",silent:"ما كاين ما يتصدّر: كلشي ساكت.",canceled:"تلغى."}};
+let L='en',D=null,G=[],SEL=-1,TK={t:0,play:false,p:[],lv:[],m:[0,0]},drag=false,hold=0,LIC='',HP={list:[],cur:''},JOB=null,dirty=1;
+const t=k=>T[L][k]||T.en[k]||k,send=(c,v)=>{const w=window.webkit&&webkit.messageHandlers&&webkit.messageHandlers.sawtch;if(w)w.postMessage(v===undefined?[c]:[c,v])};
+const fmt=s=>{s=Math.max(0,s);const d=Math.floor(s*10);return Math.floor(d/600)+':'+String(Math.floor(d/10)%60).padStart(2,'0')+'.'+d%10};
+let msgT=0,keep=0;function msg(x,bad,file){$('msgt').textContent=x;$('msg').classList.toggle('bad',!!bad);$('msgb').classList.toggle('hide',!file);$('msg').classList.remove('hide');clearTimeout(msgT);msgT=setTimeout(()=>$('msg').classList.add('hide'),file?12000:6000)}
+const PAL=['#f5b82e','#ff7a59','#4fd1c5','#f472b6','#a3e635','#60a5fa','#fb923c','#c084fc','#34d399','#facc15','#f87171','#22d3ee'];
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)).join(',');
+// ---- tracks: one line per ADM object; the channels of a bed stay together
+function setDoc(d){D=d;G=[];SEL=-1;const by=new Map();let c=0;
+ d.items.forEach((it,i)=>{const k=it.id||('#'+i);let g=by.get(k);if(!g){g={name:it.g||it.n,bed:!it.o,it:[],mute:false,solo:false};g.col=g.bed?'#8b88ff':PAL[c++%PAL.length];g.rgb=rgb(g.col);by.set(k,g);G.push(g)}g.it.push(i)});
+ G.sort((a,b)=>b.bed-a.bed);TK={t:0,play:false,p:d.items.map(i=>i.p),lv:[],m:[0,0]};
+ $('fn').textContent=d.name;$('seek').max=d.dur;$('clip').classList.remove('on');for(const b of['play','stop','seek','exp'])$(b).disabled=false;
+ show(null);rows();sum();times(0);dirty=1}
+function sum(){if(!D){$('sum').textContent='';return}const o=D.items.filter(i=>i.o).length;$('sum').textContent=[o+' '+t('obj'),D.items.length-o+' '+t('bed'),D.rate/1000+' kHz'].map(x=>'\u2068'+x+'\u2069').join(' · ')}
+const solo=()=>G.some(g=>g.solo),hear=g=>!g.mute&&(!solo()||g.solo);
+function rows(){const h=$('rows');h.textContent='';G.forEach((g,n)=>{const r=document.createElement('div');r.className='r';const i=document.createElement('i');i.style.background=g.col;if(g.bed)i.className='b';
+  const w=document.createElement('div'),b=document.createElement('b'),s=document.createElement('small'),u=document.createElement('u');w.style.minWidth=0;b.textContent=g.name;b.title=g.name;w.append(b,s);
+  const m=document.createElement('button'),q=document.createElement('button');m.textContent='M';q.textContent='S';m.className='m';q.className='s';m.title='Mute';q.title='Solo';
+  m.onclick=e=>{e.stopPropagation();g.mute=!g.mute;gains()};q.onclick=e=>{e.stopPropagation();g.solo=!g.solo;gains()};r.onclick=()=>{SEL=SEL===n?-1:n;mark();dirty=1};
+  r.append(i,w,m,q,u);h.append(r);g.el={r,s,m,q,u}});mark();gains(true)}
+function mark(){G.forEach((g,i)=>g.el.r.classList.toggle('sel',i===SEL))}
+function gains(q){const v=D.items.map(()=>true);for(const g of G){const on=hear(g);g.it.forEach(i=>v[i]=on);g.el.r.classList.toggle('off',!on);g.el.m.classList.toggle('on',g.mute);g.el.q.classList.toggle('on',g.solo)}
+ const part=G.some(g=>!hear(g));$('all').classList.toggle('hide',!part);$('exp').textContent=t(part?'expMut':'exp');if(!q)send('gains',v);dirty=1}
+$('all').onclick=()=>{G.forEach(g=>g.mute=g.solo=false);gains()};
+// ---- panels over the room
+let panel='empty';function show(p){panel=p;for(const k of['empty','st','lic'])$(k).classList.toggle('hide',k!==p)}
+const home=()=>show(D?null:'empty');
+// ---- transport
+const range=e=>e.style.setProperty('--f',100*(e.value-e.min)/((e.max-e.min)||1)+'%');
+function times(s){$('t0').textContent=fmt(s);$('t1').textContent='/ '+fmt(D?D.dur:0);if(!drag){$('seek').value=s;range($('seek'))}}
+$('play').onclick=()=>D&&send('play',TK.play?0:1);$('stop').onclick=()=>{if(D){send('play',0);send('seek',0)}};
+$('seek').oninput=e=>{drag=true;range(e.target);$('t0').textContent=fmt(+e.target.value)};$('seek').onchange=e=>{send('seek',+e.target.value);drag=false;hold=performance.now()+120};
+const jump=d=>{if(D)send('seek',clamp(TK.t+d,0,D.dur))};
+addEventListener('keydown',e=>{if(/TEXTAREA|SELECT/.test(e.target.tagName)||e.metaKey||e.ctrlKey)return;if(e.code==='Space'){e.preventDefault();if(!e.repeat&&!panel)$('play').click()}else if(e.target.type!=='range'&&e.code==='ArrowLeft')jump(-5);else if(e.target.type!=='range'&&e.code==='ArrowRight')jump(5)});
+addEventListener('keyup',e=>{if(e.code==='Space'&&e.target.tagName==='BUTTON')e.preventDefault()});
+function vol(q){const d=+$('vol').value;$('volv').textContent=d<=-40?'−∞ dB':(d>0?'+':'')+d.toFixed(1)+' dB';range($('vol'));if(!q)send('vol',d<=-40?0:Math.pow(10,d/20))}
+$('vol').oninput=()=>vol();$('vol').ondblclick=()=>{$('vol').value=0;vol()};$('clip').onclick=()=>$('clip').classList.remove('on');
+const vu=[0,0];function meters(){TK.m.forEach((v,c)=>{if(v>1)$('clip').classList.add('on');const x=v>1e-4?clamp((20*Math.log10(v)+60)/60,0,1):0;vu[c]=Math.max(x,vu[c]-.03);$(c?'vr':'vl').style.transform='scaleX('+vu[c].toFixed(3)+')'})}
+function tick(k){if(!D||k.p.length!==D.items.length)return;k.p.forEach((p,i)=>{if(!p)k.p[i]=TK.p[i]});TK=k;$('play').textContent=k.play?'❚❚':'▶';$('play').setAttribute('aria-label',k.play?'Pause':'Play');if(performance.now()>hold&&!drag)times(k.t);meters();
+ for(const g of G){let v=0;for(const i of g.it)v=Math.max(v,k.lv[i]||0);g.lv=v>1e-3?clamp((20*Math.log10(v)+60)/60,0,1):0;g.el.u.style.transform='scaleX('+g.lv.toFixed(2)+')';
+  const p=TK.p[g.it[0]],s=g.bed?g.it.length+' ch':g.it.length>1?g.it.length+' ch':'X '+p[0].toFixed(2)+'  Y '+p[1].toFixed(2)+'  Z '+p[2].toFixed(2);if(g.txt!==s)g.el.s.textContent=g.txt=s}dirty=1}
+// ---- 3D room (same look as SAWTCH 8D ROOM)
+const cv=$('cv'),cx=cv.getContext('2d'),R={w:6,l:8,h:3.4,ear:1.2},C={yaw:.6,pitch:.35,ty:.6,tp:.35,zoom:1.15,last:null};let W=1,H=1;
+new ResizeObserver(()=>{const d=Math.min(2,devicePixelRatio||1);W=cv.clientWidth||1;H=cv.clientHeight||1;cv.width=W*d;cv.height=H*d;cx.setTransform(d,0,0,d,0,0);dirty=1}).observe(cv);
+const V={free:[.6,.35],top:[0,1.5],front:[Math.PI,.04],side:[Math.PI/2,.04],rear:[0,.12]};
+document.querySelectorAll('#cam button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#cam button').forEach(x=>x.classList.toggle('on',x===b));C.yaw=Math.atan2(Math.sin(C.yaw),Math.cos(C.yaw));[C.ty,C.tp]=V[b.dataset.v];if(C.ty-C.yaw>Math.PI)C.yaw+=TAU;else if(C.yaw-C.ty>Math.PI)C.yaw-=TAU;dirty=1});
+function P(x,y,z){const cy=Math.cos(C.yaw),sy=Math.sin(C.yaw),cp=Math.cos(C.pitch),sp=Math.sin(C.pitch),X=x*cy-z*sy,Z=x*sy+z*cy,Y=y-R.h/2,a=Y*cp-Z*sp,b=Y*sp+Z*cp,D_=R.l*2.4/C.zoom,f=D_/(D_-b),s=Math.min(W,H)/(R.l*1.55)*C.zoom;return[W/2+X*s*f,H/2-a*s*f+H*.03,f]}
+// ADM cube (X right, Y front, Z up; 0 = ears) to room metres
+const A=p=>[p[0]*R.w/2*.94,p[2]>=0?R.ear+p[2]*(R.h-R.ear-.15):R.ear+p[2]*(R.ear-.1),-p[1]*R.l/2*.94];
+cv.onpointerdown=e=>{const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let h=-1,b=20;G.forEach((g,n)=>{if(!g.bed&&hear(g))for(const i of g.it){const q=P(...A(TK.p[i])),d=Math.hypot(q[0]-x,q[1]-y);if(d<b){b=d;h=n}}});if(h>=0){SEL=h;mark();G[h].el.r.scrollIntoView({block:'nearest'});dirty=1}C.last=[e.clientX,e.clientY];C.turn=false;cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(!C.last)return;if(!C.turn){if(Math.hypot(e.clientX-C.last[0],e.clientY-C.last[1])<4)return;C.turn=true;document.querySelectorAll('#cam button').forEach(b=>b.classList.remove('on'))}C.yaw-=(e.clientX-C.last[0])*.008;C.pitch=clamp(C.pitch+(e.clientY-C.last[1])*.006,0,1.55);C.ty=C.yaw;C.tp=C.pitch;C.last=[e.clientX,e.clientY];dirty=1};
+cv.onpointerup=cv.onpointercancel=()=>C.last=null;cv.onwheel=e=>{e.preventDefault();C.zoom=clamp(C.zoom*(e.deltaY>0?.97:1.03),.6,2.4);dirty=1};
+const ln=(a,b)=>{cx.beginPath();cx.moveTo(a[0],a[1]);cx.lineTo(b[0],b[1]);cx.stroke()};
+function ring(x,y,z,r){cx.beginPath();for(let i=0;i<=40;i++){const q=P(x+Math.cos(i/40*TAU)*r,y,z+Math.sin(i/40*TAU)*r);i?cx.lineTo(q[0],q[1]):cx.moveTo(q[0],q[1])}cx.stroke()}
+function draw(){cx.clearRect(0,0,W,H);const w=R.w/2,l=R.l/2,h=R.h;
+ const Q=[[[-w,0,-l],[w,0,-l],[w,0,l],[-w,0,l],'rgba(66,64,118,.95)'],[[-w,0,-l],[w,0,-l],[w,h,-l],[-w,h,-l],'rgba(48,46,96,.85)'],[[-w,0,-l],[-w,0,l],[-w,h,l],[-w,h,-l],'rgba(41,40,82,.6)'],[[w,0,-l],[w,0,l],[w,h,l],[w,h,-l],'rgba(41,40,82,.6)'],[[-w,0,l],[w,0,l],[w,h,l],[-w,h,l],'rgba(36,35,72,.3)']].map(q=>{const p=q.slice(0,4).map(v=>P(...v));return{p,c:q[4],f:p.reduce((s,v)=>s+v[2],0)}}).sort((a,b)=>a.f-b.f);
+ for(const q of Q){cx.fillStyle=q.c;cx.beginPath();q.p.forEach((v,i)=>i?cx.lineTo(v[0],v[1]):cx.moveTo(v[0],v[1]));cx.closePath();cx.fill()}
+ cx.lineWidth=1;cx.strokeStyle='rgba(240,240,240,.2)';for(let i=0;i<=8;i++){const k=-1+i/4;ln(P(k*w,0,-l),P(k*w,0,l));ln(P(-w,0,k*l),P(w,0,k*l))}
+ const c=[];for(const x of[-w,w])for(const y of[0,h])for(const z of[-l,l])c.push(P(x,y,z));cx.strokeStyle='rgba(240,240,240,.85)';cx.lineWidth=1.4;for(const e of[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]])ln(c[e[0]],c[e[1]]);
+ const a=P(-w*.4,h*.35,-l),b=P(w*.4,h*.8,-l);cx.strokeStyle='rgba(245,184,46,.55)';cx.strokeRect(Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.abs(b[0]-a[0]),Math.abs(b[1]-a[1]));
+ const e=P(0,R.ear,0);cx.strokeStyle='rgba(139,136,255,.4)';ring(0,.01,0,1.1);cx.fillStyle='#f4f4f4';cx.beginPath();cx.arc(e[0],e[1],8*e[2],0,TAU);cx.fill();cx.beginPath();cx.arc(e[0],e[1]+13*e[2],12*e[2],3.3,6.1);cx.fill();
+ if(!D)return;
+ // bed speakers, loudest channel of all the beds at each place
+ const S=new Map();for(const g of G)if(g.bed)for(const i of g.it){const n=D.items[i];if(n.l)continue;const v=hear(g)?TK.lv[i]||0:0,o=S.get(n.n);if(!o||v>o.v)S.set(n.n,{v,p:n.p})}
+ for(const[n,s]of S){const q=P(...A(s.p)),v=s.v>1e-3?clamp((20*Math.log10(s.v)+60)/60,0,1):0,z=(9+5*v)*q[2];cx.fillStyle='rgba(139,136,255,'+(.2+.75*v)+')';cx.strokeStyle='rgba(139,136,255,.9)';cx.lineWidth=1;cx.fillRect(q[0]-z/2,q[1]-z/2,z,z);cx.strokeRect(q[0]-z/2,q[1]-z/2,z,z);cx.font='10px system-ui';cx.textAlign='center';cx.fillStyle='rgba(182,181,210,.9)';cx.fillText(n.replace('RC_',''),q[0],q[1]+z/2+11)}
+ const O=[];G.forEach((g,n)=>{if(!g.bed&&hear(g))for(const i of g.it){const r=A(TK.p[i]);O.push({g,n,i,r,q:P(...r)})}});O.sort((x,y)=>x.q[2]-y.q[2]);const seen=[];
+ for(const o of O){const s=o.n===SEL,v=o.g.lv||0,q=o.q,f=P(o.r[0],0,o.r[2]);cx.setLineDash([2,3]);cx.lineWidth=1;cx.strokeStyle='rgba('+o.g.rgb+','+(s?.8:.3)+')';ln(q,f);if(s)ln(e,q);cx.setLineDash([]);ring(o.r[0],0,o.r[2],.18);
+  const z=(s?8:6)*q[2],gl=cx.createRadialGradient(q[0],q[1],1,q[0],q[1],z*(1.6+2.4*v));gl.addColorStop(0,'rgba('+o.g.rgb+','+(.25+.6*v)+')');gl.addColorStop(1,'rgba('+o.g.rgb+',0)');cx.fillStyle=gl;cx.beginPath();cx.arc(q[0],q[1],z*(1.6+2.4*v),0,TAU);cx.fill();cx.fillStyle=o.g.col;cx.beginPath();cx.arc(q[0],q[1],z,0,TAU);cx.fill();if(s){cx.strokeStyle='#fff';cx.lineWidth=2;cx.stroke()}}
+ // names: the selected one first, then those that fit without covering another
+ cx.direction='ltr';cx.textAlign='center';for(const o of O.slice().sort((x,y)=>(y.n===SEL)-(x.n===SEL)||y.q[2]-x.q[2])){const s=o.n===SEL,nm=o.g.name.length>18?o.g.name.slice(0,17)+'…':o.g.name;cx.font=(s?'bold ':'')+'11px system-ui';const tw=cx.measureText(nm).width/2+3,x=o.q[0],y=o.q[1]-13;if(seen.some(k=>Math.abs(k[0]-x)<k[2]+tw&&Math.abs(k[1]-y)<13))continue;seen.push([x,y,tw]);cx.fillStyle=s?'#fff':o.g.col;cx.fillText(nm,x,y)}}
+let last=performance.now();(function frame(n){requestAnimationFrame(frame);const d=Math.min(.1,(n-last)/1000)||0;last=n;if(Math.abs(C.ty-C.yaw)+Math.abs(C.tp-C.pitch)>1e-3){const k=1-Math.exp(-7.7*d);C.yaw+=(C.ty-C.yaw)*k;C.pitch+=(C.tp-C.pitch)*k;dirty=1}if(dirty){dirty=0;draw()}})(last);
+// ---- buttons
+$('open').onclick=$('open2').onclick=()=>send('open');$('exp').onclick=()=>send('export');$('jobx').onclick=()=>send('cancel');$('msgb').onclick=()=>send('reveal');$('hpi').onclick=()=>send('hpImport');
+$('hps').onchange=e=>send('hp',e.target.value);$('stx').onclick=home;$('licx').onclick=home;$('licb').onclick=()=>show('lic');
+const sur=()=>{const v=+$('sur').value;$('surv').textContent=(v>0?'+':'')+v+' dB';range($('sur'))};$('sur').oninput=sur;$('stgo').onclick=()=>send('convert',+$('sur').value);
+$('licgo').onclick=()=>send('licence',$('lick').value);
+function hpl(){const s=$('hps');s.textContent='';for(const n of['',...HP.list]){const o=document.createElement('option');o.value=n;o.textContent=n?n.replace(' ParametricEQ',''):t('none');s.append(o)}s.value=HP.cur}
+function tone(v){document.querySelectorAll('#tone button').forEach(b=>b.classList.toggle('on',(b.dataset.v==='1')===!!v))}
+document.querySelectorAll('#tone button').forEach(b=>b.onclick=()=>{tone(b.dataset.v==='1');send('tone',+b.dataset.v)});
+function lic(v){LIC=v;$('licb').classList.toggle('hide',!!v)}
+function job(j){JOB=j;$('job').classList.toggle('hide',!j);$('exp').classList.toggle('hide',!!j);$('open').disabled=$('stgo').disabled=!!j;if(!j)return;$('jobt').textContent=t(j.k==='exp'?'jexp':'jconv');$('jobx').classList.toggle('hide',j.k!=='exp');if(j.p<0)$('jobp').removeAttribute('value');else $('jobp').value=j.p}
+function lang(v){L=T[v]?v:'en';document.documentElement.lang=L;document.documentElement.dir=L==='ar'?'rtl':'ltr';document.querySelectorAll('[data-i]').forEach(e=>e.textContent=t(e.dataset.i));document.querySelectorAll('#lang button').forEach(b=>b.classList.toggle('on',b.dataset.v===L));$('clip').title=t('clipT');$('tone').title=t('toneT');hpl();sum();if(JOB)job(JOB);if(D)gains(true)}
+document.querySelectorAll('#lang button').forEach(b=>b.onclick=()=>{lang(b.dataset.v);send('lang',L)});
+const ON={init:e=>{$('ver').textContent='v'+e.ver;lic(e.lic);tone(e.tone);$('vol').value=e.vol>0?20*Math.log10(e.vol):-40;vol(true);lang(e.lang)},hp:e=>{HP=e;hpl()},doc:setDoc,tick,
+ loading:n=>{if(performance.now()>keep)msg(t('loading')+' '+n)},drag:v=>document.body.classList.toggle('drag',!!v),stereo:n=>{$('msg').classList.add('hide');$('stn').textContent=n;show('st')},
+ error:k=>{if(k==='licence')show('lic');else msg(t(k),true)},lic:v=>{if(v){lic(v);$('lick').value='';home();msg(t('licOk'))}else msg(t('licBad'),true)},job,
+ done:e=>{job(null);if(e.err)msg(t(e.err==='cancel'?'canceled':e.err),e.err!=='cancel');else{msg(t('ok'+e.k)+' '+e.file,false,true);keep=performance.now()+4000}}};
+window.SAWTCH={on:(k,d)=>{if(k==='doc'&&performance.now()>keep)$('msg').classList.add('hide');if(ON[k])ON[k](d)}};
+lang('en');vol(true);sur();send('ready');
+})();
+</script>
+</body>
+</html>
