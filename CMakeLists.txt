@@ -65,6 +65,9 @@ function(sawtch_add_plugin target product code source cats)
         Source/PluginCommon.h
         Source/License.h
         Source/PannerCore.h
+        Source/HrtfTone.h
+        Source/HrtfBank.h
+        Source/StereoCentre.h
         Source/RoomCore.h
         Source/SpatialEngine.h
         Source/HeadphoneEQ.h
