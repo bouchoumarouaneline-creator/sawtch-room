@@ -23,12 +23,17 @@ jobs:
         run: |
           python3 tests/check_ui.py
           mkdir -p t
-          for n in core room engine registry eq lfe bed distance; do
+          for n in core room engine registry eq lfe bed distance tone centre; do
             clang++ -O2 -std=c++17 -pthread -ISource tests/test_$n.cpp -o t/$n
             ./t/$n Resources/hrtf_sadie_d2_48k.bin
           done
           clang++ -O2 -std=c++17 -pthread -ISource tools/adm/sawtch_adm.cpp -o t/sawtch_adm
           python3 tests/test_adm.py t/sawtch_adm Resources/hrtf_sadie_d2_48k.bin
+          python3 tests/check_adm_ui.py
+          clang++ -O2 -std=c++17 -ISource tools/adm/stereo_to_adm.cpp -o t/stereo_to_adm
+          python3 tests/test_stereo_adm.py t/stereo_to_adm t/sample_adm.wav
+          clang++ -O2 -std=c++17 -pthread -ISource tests/test_player.cpp -o t/player
+          ./t/player Resources/hrtf_sadie_d2_48k.bin t/sample_adm.wav
 
       - name: Configure (macOS, universal arm64 + Intel)
         if: runner.os == 'macOS'
@@ -100,3 +105,16 @@ jobs:
         with:
           name: SAWTCH-ADM-${{ runner.os }}
           path: ADM-renderer-*.zip
+
+      - name: SAWTCH ADM app (macOS, universal)
+        if: runner.os == 'macOS'
+        run: |
+          bash apps/adm/build_app.sh app "0.1.${GITHUB_RUN_NUMBER}"
+          cd app && zip -r -y -q ../SAWTCH-ADM-app-mac.zip "SAWTCH ADM.app"
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: SAWTCH-ADM-app
+          path: SAWTCH-ADM-app-mac.zip
+          if-no-files-found: error
