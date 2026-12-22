@@ -2,6 +2,7 @@
 //   g++ -O2 -std=c++17 -pthread -Wall -Wextra -I../Source test_eq.cpp -o test_eq && ./test_eq
 #include "HeadphoneEQ.h"
 #include <chrono>
+#include <clocale>
 #include <cstdio>
 #include <random>
 #include <thread>
@@ -159,6 +160,15 @@ int main()
         std::printf("  %d lectures de nouveaux coefficients\n", reads);
         CHECK (reads > 100, "des coefficients sont bien recus");
         CHECK (consistent, "jamais de coefficients a moitie ecrits");
+    }
+
+    std::printf("Lecture independante de la langue du DAW\n");
+    if (std::setlocale (LC_ALL, "fr_FR.UTF-8") != nullptr || std::setlocale (LC_ALL, "de_DE.UTF-8") != nullptr)
+    {
+        EqPreset p;
+        CHECK (parseAutoEq ("Preamp: -5.8 dB\nFilter 1: ON PK Fc 105.5 Hz Gain 2.2 dB Q 0.70\n", p) && p.filters.size() == 1, "fichier lu");
+        CHECK (std::abs (p.preampDb + 5.8f) < 1e-4f && std::abs (p.filters[0].gainDb - 2.2f) < 1e-4f && std::abs (p.filters[0].q - 0.7f) < 1e-4f, "5.8 reste 5.8 (pas 5) avec une virgule decimale");
+        std::setlocale (LC_ALL, "C");
     }
 
     std::printf("\n%s (%d echec(s))\n", failures == 0 ? "TOUS LES TESTS PASSENT" : "ECHEC", failures);

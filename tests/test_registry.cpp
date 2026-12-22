@@ -145,6 +145,28 @@ int main()
         CHECK (good, "20000 lectures sans valeur incoherente (nom, azimut)");
     }
 
+    std::printf("Test 5 : noms longs en arabe ou avec accents\n");
+    {
+        { Registry old (NAME); old.destroyForTests(); }   // sans les objets des tests precedents
+        Registry r (NAME);
+        const auto id = Registry::makeId();
+        const int slot = r.acquire (id);
+        bool whole = true;
+        std::string name;
+        for (int k = 0; k < 40; ++k)   // decale la coupure d'un octet a chaque tour
+        {
+            name = std::string ((size_t) (k % 4), 'a');
+            while (name.size() < 40) name += k < 20 ? "\xD8\xB5" : "\xE2\x82\xAC";   // 2 octets, puis 3
+            r.setName (slot, id, name.c_str(), 0);
+            ObjectInfo o[4];
+            if (r.snapshot (o, 4) < 1) { whole = false; break; }
+            const std::string got (o[0].name);
+            const size_t step = k < 20 ? 2 : 3;
+            whole = whole && got.size() > 27 && got.size() < 32 && (got.size() - (size_t) (k % 4)) % step == 0 && name.compare (0, got.size(), got) == 0;
+        }
+        CHECK (whole, "un nom trop long est coupe entre deux lettres");
+    }
+
     { Registry r (NAME); r.destroyForTests(); }
     std::printf("\n%s (%d echec(s))\n", failures == 0 ? "TOUS LES TESTS PASSENT" : "ECHEC", failures);
     return failures == 0 ? 0 : 1;
