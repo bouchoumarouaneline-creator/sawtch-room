@@ -23,7 +23,7 @@ jobs:
         run: |
           python3 tests/check_ui.py
           mkdir -p t
-          for n in core room engine registry eq lfe bed; do
+          for n in core room engine registry eq lfe bed distance; do
             clang++ -O2 -std=c++17 -pthread -ISource tests/test_$n.cpp -o t/$n
             ./t/$n Resources/hrtf_sadie_d2_48k.bin
           done
