@@ -27,6 +27,8 @@ jobs:
             clang++ -O2 -std=c++17 -pthread -ISource tests/test_$n.cpp -o t/$n
             ./t/$n Resources/hrtf_sadie_d2_48k.bin
           done
+          clang++ -O2 -std=c++17 -pthread -ISource tools/adm/sawtch_adm.cpp -o t/sawtch_adm
+          python3 tests/test_adm.py t/sawtch_adm Resources/hrtf_sadie_d2_48k.bin
 
       - name: Configure (macOS, universal arm64 + Intel)
         if: runner.os == 'macOS'
