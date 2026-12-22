@@ -76,6 +76,8 @@ static std::map<std::string, Chan> parseChannels (const std::string& xml)
         Chan c;
         c.id = attr (head, "audioChannelFormatID");
         c.type = attr (head, "typeDefinition");
+        // la norme permet de donner seulement typeLabel ; sinon le type est dans l'identifiant (AC_0003xxxx = objet)
+        if (c.type.empty() && (attr (head, "typeLabel") == "0003" || c.id.compare (0, 7, "AC_0003") == 0)) c.type = "Objects";
         size_t b = headEnd;
         while ((b = xml.find ("<audioBlockFormat ", b)) != std::string::npos && b < end)
         {
