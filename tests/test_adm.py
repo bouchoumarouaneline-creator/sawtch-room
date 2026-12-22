@@ -55,6 +55,8 @@ for k in ("C", "LFE", "OBJ"):
     a, b = db(k, 50, "--dry", "--dist", "2.5"), db(k, 50, "--dry", "--dist", "5")
     check(near(a - b, 6.02, 0.1), "%s : -6 dB quand la distance double" % k)
 check(near(db("C", 8000, "--dry", "--dist", "2.5") - db("C", 8000, "--dry", "--dist", "1.25"), -6.02, 0.5), "aigus presque intacts a 2.5 m")
+check(near(db("OBJ", 1000), db("OBJ", 1000, "--dry"), 0.001), "aucune salle ajoutee par defaut")
+check(not near(db("OBJ", 1000), db("OBJ", 1000, "--room", "0.35"), 0.05), "--room ajoute la salle")
 check(render("C", 1000, "--dry", amp=0.99)[1] < 0.9, "sans --peak : pas de saturation")
 print("\n%s (%d echec(s))" % ("ECHEC" if failures else "TOUS LES TESTS PASSENT", failures))
 sys.exit(1 if failures else 0)
