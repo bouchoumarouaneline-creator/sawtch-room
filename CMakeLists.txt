@@ -62,6 +62,8 @@ function(sawtch_add_plugin target product code source cats)
         Source/${source}
         Source/WebEditor.cpp
         Source/WebEditor.h
+        Source/ChannelInfo.cpp
+        Source/ChannelInfo.h
         Source/PluginCommon.h
         Source/License.h
         Source/PannerCore.h
