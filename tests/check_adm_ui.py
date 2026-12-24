@@ -8,7 +8,7 @@ block = h[h.index("const T={"):h.index("let L='en'")]
 keys = {l: set(re.findall(r'(?:[{,])(\w+):"', re.search(r"^%s:(\{.*\})" % l, block, re.M)[1])) for l in ("en", "fr", "ar")}
 for l in ("fr", "ar"):
     if keys[l] != keys["en"]: bad.append("textes %s : %s" % (l, sorted(keys[l] ^ keys["en"])))
-used = set(re.findall(r'data-i="(\w+)"', h)) | set(re.findall(r"\bt\('(\w+)'\)", h))
+used = set(re.findall(r":'(s[A-Z]\w+)'", h[h.index("const SN={"):h.index("function sum")])) | set(re.findall(r'data-i="(\w+)"', h)) | set(re.findall(r"\bt\('(\w+)'\)", h))
 codes = set(re.findall(r'error: @"(\w+)"', m)) | set(re.findall(r'\berr = [^;]*@"(\w+)"', m)) | set(re.findall(r'return [^;]*@"(unreadable|mono|multi|long)"', m))
 codes -= {"licence", "cancel"}
 if used | codes > keys["en"] or not (used | codes) <= keys["en"]: bad.append("textes manquants : %s" % sorted((used | codes) - keys["en"]))

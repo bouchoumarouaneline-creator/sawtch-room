@@ -77,6 +77,81 @@ int main()
         CHECK (everywhere, "la salle sort de tous les haut-parleurs, jamais du LFE");
         CHECK (finite, "aucune valeur infinie");
     }
+    // piste dans un autre format que la sortie : le bed s'adapte
+    std::printf ("formats differents\n");
+    const std::vector<SpeakerDef> f50 { { 30, 0, false }, { -30, 0, false }, { 0, 0, false }, { 110, 0, false }, { -110, 0, false } };
+    const std::vector<SpeakerDef> quad { { 30, 0, false }, { -30, 0, false }, { 110, 0, false }, { -110, 0, false } };
+    const std::vector<SpeakerDef> lcr { { 30, 0, false }, { -30, 0, false }, { 0, 0, false } };
+    const std::vector<std::vector<SpeakerDef>> all { f50, quad, lcr, presetLayout (6), presetLayout (8), presetLayout (10), presetLayout (12) };
+    bool power = true, side = true, lfe = true, own = true;
+    for (auto& in : all)
+        for (auto& out : all)
+            for (bool old : { false, true })
+            {
+                VbapRenderer v;
+                v.setLayout (out);
+                BedMap m;
+                m.set (in, v, old);
+                bool outLfe = false;
+                for (auto& d : out) outLfe = outLfe || d.lfe;
+                for (size_t s = 0; s < in.size(); ++s)
+                {
+                    double p = 0, wrong = 0;
+                    for (size_t c = 0; c < out.size(); ++c)
+                    {
+                        const double g = m.g[s][c];
+                        p += g * g;
+                        if (in[s].az * out[c].az < 0.0f && ! in[s].lfe) wrong += g * g;
+                        lfe = lfe && (g == 0.0 || in[s].lfe == out[c].lfe);
+                        if (! old && ! in[s].lfe && ! out[c].lfe && in[s].az == out[c].az && in[s].el == out[c].el) own = own && g == 1.0;
+                    }
+                    power = power && std::abs (p - (in[s].lfe && ! outLfe ? 0.0 : 1.0)) < 1e-3;
+                    side = side && wrong < 1e-6;
+                }
+            }
+    CHECK (power, "chaque canal garde sa puissance, vers tous les formats");
+    CHECK (side, "rien ne passe de l'autre cote");
+    CHECK (lfe, "le LFE va au LFE, et lui seul");
+    CHECK (own, "un haut-parleur present dans les deux formats est repris tel quel");
+    {
+        const auto in = presetLayout (6), out = presetLayout (12);
+        const int n = 256;
+        std::vector<std::vector<float>> buf (12, std::vector<float> ((size_t) n));
+        std::vector<float*> ch;
+        for (auto& b : buf) ch.push_back (b.data());
+        const auto run = [&] (int source, float az, float el, bool old, double* e)
+        {
+            BedMotion bed;
+            bed.prepare (in, nullptr, 48000.0, n, 0, &out, old);
+            std::mt19937 rng (2);
+            std::uniform_real_distribution<float> noise (-0.3f, 0.3f);
+            for (int c = 0; c < 12; ++c) e[c] = 0.0;
+            double total = 0.0;
+            bed.setParams (az, el, 1.0f, room[0], room[1], room[2], room[3], 0.0f, false);
+            for (int k = 0; k < 20; ++k)
+            {
+                for (auto& b : buf) for (auto& x : b) x = noise (rng);   // les canaux au-dela de l'entree sont du bruit perime
+                for (int c = 0; c < 6; ++c) if (c != source) std::fill (buf[(size_t) c].begin(), buf[(size_t) c].end(), 0.0f);
+                for (float x : buf[(size_t) source]) total += (double) x * x;
+                bed.process (ch.data(), n);
+                for (int c = 0; c < 12; ++c) for (float x : buf[(size_t) c]) e[c] += (double) x * x;
+            }
+            for (int c = 0; c < 12; ++c) e[c] /= total;
+        };
+        double e[12];
+        bool front = true;
+        for (int s = 0; s < 4; ++s) { run (s, 0, 0, false, e); for (int c = 0; c < 12; ++c) front = front && std::abs (e[c] - (c == s ? 1.0 : 0.0)) < 1e-6; }
+        CHECK (front, "5.1 -> 7.1.4 : L, R, C et LFE inchanges, aucun son perime ailleurs");
+        const auto at = [&] (float az, float el) { for (int c = 0; c < 12; ++c) if (! out[(size_t) c].lfe && out[(size_t) c].az == az && out[(size_t) c].el == el) return c; return 0; };
+        run (4, 0, 0, false, e);
+        CHECK (e[at (90, 0)] > 0.4 && e[at (135, 0)] > 0.2 && std::abs (e[at (90, 0)] + e[at (135, 0)] - 1.0) < 1e-3, "Ls : entre le cote et l'arriere");
+        run (4, 0, 0, true, e);
+        CHECK (std::abs (e[at (135, 0)] - 1.0) < 1e-3, "projet d'avant : Ls a l'arriere");
+        run (0, 0, 45, false, e);
+        double top = 0.0;
+        for (int c = 0; c < 12; ++c) if (out[(size_t) c].el > 30.0f) top += e[c];
+        CHECK (top > 0.5, "Elevation monte une piste 5.1 dans les haut-parleurs du plafond");
+    }
     std::printf ("\n%s (%d echec(s))\n", failures == 0 ? "TOUS LES TESTS PASSENT" : "ECHEC", failures);
     return failures == 0 ? 0 : 1;
 }
