@@ -2,7 +2,7 @@
 """Verifie que l'interface (index.html) et les plugins (C++) parlent bien des memes choses :
 parametres, plages, valeurs par defaut, fonctions natives, evenements, textes des trois langues.
 Un bouton relie a rien, ou une plage differente, fait echouer le build."""
-import json, pathlib, re, sys
+import json, pathlib, re, shutil, subprocess, sys
 
 root = pathlib.Path(__file__).resolve().parent.parent
 ui = (root / "Resources/ui/index.html").read_text(encoding="utf-8")
@@ -56,6 +56,14 @@ for lang in ("fr", "ar"):
     check(langs.get(lang) == langs.get("en"), "textes %s = en (difference : %s)" % (lang, sorted(langs.get(lang, set()) ^ langs.get("en", set())) or "aucune"))
 keys = set(re.findall(r'data-i="(\w+)"', ui)) | set(re.findall(r"\bt\('([\w]+)'\)", ui))
 check(keys <= langs.get("en", set()), "textes utilises sans traduction : %s" % (sorted(keys - langs.get("en", set())) or "aucun"))
+
+# valeurs affichees : jamais "-0" (un parametre a 0 revient du DAW a -0.000008)
+fx = re.search(r"const fx=(\(v,n\)=>\{.*?\});\n", ui)
+check(fx is not None and ".toFixed(d.n)" not in ui and not re.search(r"pos\[\w\]\.toFixed", ui), "nombres affiches par fx()")
+if fx and shutil.which("osascript"):   # Mac : on execute vraiment la fonction
+    js = "const fx=%s;[fx(-8e-6,0),fx(-.04,1),fx(0,0),fx(-.6,0),fx(-12.34,1),fx(50,0)].join(' ')" % fx[1]
+    out = subprocess.run(["osascript", "-l", "JavaScript", "-e", js], capture_output=True, text=True).stdout.strip()
+    check(out == "0 0.0 0 -1 -12.3 50", "fx : " + out)
 
 print("\nTOUT EST RELIE" if not errors else "\nECHEC (%d)" % len(errors))
 sys.exit(1 if errors else 0)
