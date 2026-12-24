@@ -6,7 +6,7 @@
 //  Le LFE ne tourne pas et n'entre pas dans la salle ; il suit seulement la distance.
 //  Reglages neutres (0, 0, 1 m, 0 %) : sortie haut-parleurs identique a l'entree, au bit pres.
 //
-//  Sortie haut-parleurs (meme layout, VBAP, sans latence) ou stereo (binaural direct, latence kLatency).
+//  Sortie haut-parleurs (meme format, ou un autre : BedMap ; VBAP, sans latence) ou stereo (binaural direct, latence kLatency).
 #pragma once
 
 #include <algorithm>
@@ -20,6 +20,72 @@
 namespace sawtch
 {
 
+// Bed dans un autre format que la sortie (piste 5.1 vers un bus 7.1.4, par exemple).
+// surroundsAtRear : Ls/Rs d'un 5.1 sur les haut-parleurs arriere (projet d'avant) au lieu de leur vraie place, 110 deg.
+struct BedMap
+{
+    static constexpr int kMax = 16;
+    float g[kMax][kMax] = {};              // [canal d'entree][canal de sortie], reglages neutres
+    std::vector<SpeakerDef> from;          // place de chaque canal d'entree, ramenee a ce que la sortie sait jouer
+
+    void setSame (const std::vector<SpeakerDef>& layout)
+    {
+        *this = BedMap();
+        from = layout;
+        for (int c = 0; c < std::min (kMax, (int) layout.size()); ++c) g[c][c] = 1.0f;
+    }
+
+    void set (const std::vector<SpeakerDef>& in, const VbapRenderer& out, bool surroundsAtRear)
+    {
+        *this = BedMap();
+        from = in;
+        const auto& spk = out.layout();
+        const int nOut = std::min (kMax, (int) spk.size());
+        float lo = 1000.0f, hi = 0.0f, widest = 0.0f;   // surrounds de la sortie (cotes et arriere)
+        float topLo = 1000.0f, topHi = 0.0f;                  // et ses paires au plafond
+        bool top = false, rear = false;
+        for (auto& d : spk)
+        {
+            const float a = std::abs (d.az);
+            top = top || d.el > 30.0f;
+            if (! d.lfe && d.el > 30.0f && d.el < 89.0f && a > 1.0f && a < 179.0f) { topLo = std::min (topLo, a); topHi = std::max (topHi, a); }
+            if (d.lfe || d.el > 30.0f) continue;
+            if (a < 179.0f) widest = std::max (widest, a);
+            if (a >= 90.0f && a < 179.0f) { lo = std::min (lo, a); hi = std::max (hi, a); }
+            rear = rear || std::abs (a - 135.0f) < 0.5f;
+        }
+        for (int s = 0; s < std::min (kMax, (int) in.size()); ++s)
+        {
+            auto& d = from[(size_t) s];
+            if (d.lfe)   // LFE vers LFE ; sans LFE en sortie il n'est pas joue (comme une reduction standard)
+            {
+                for (int c = 0; c < nOut; ++c) if (spk[(size_t) c].lfe) { g[s][c] = 1.0f; break; }
+                continue;
+            }
+            float a = std::abs (d.az);
+            const bool high = d.el > 30.0f;
+            if (high && top)
+            {
+                if (topHi > 0.0f && a > 1.0f && a < 179.0f && d.el < 89.0f)   // 7.1.4 vers 7.1.2 : la paire du plafond la plus proche
+                    d.az = (d.az < 0.0f ? -1.0f : 1.0f) * std::max (topLo, std::min (topHi, a));
+            }
+            else if (a < 179.0f)
+            {
+                if (hi <= 0.0f) a = std::min (a, widest);                             // pas de surround : au plus large
+                else if (a >= 90.0f && ! high) a = std::max (lo, std::min (hi, a));   // cote ou arriere : le surround le plus proche
+                else a = std::min (a, hi);
+                if (surroundsAtRear && rear && ! high && std::abs (std::abs (d.az) - 110.0f) < 0.5f) a = 135.0f;
+                d.az = d.az < 0.0f ? -a : a;
+            }
+            int own = -1;
+            for (int c = 0; c < nOut && own < 0; ++c)
+                if (! spk[(size_t) c].lfe && std::abs (spk[(size_t) c].az - d.az) < 0.01f && std::abs (spk[(size_t) c].el - d.el) < 0.01f) own = c;
+            if (own >= 0) g[s][own] = 1.0f;       // le meme haut-parleur existe : au bit pres
+            else out.gains (d.az, d.el, g[s]);
+        }
+    }
+};
+
 class BedMotion
 {
 public:
@@ -28,9 +94,19 @@ public:
     struct Levels { double in = 0, left = 0, right = 0, room = 0; };
 
     // hrtf == nullptr : sortie haut-parleurs ; sinon sortie stereo. Alloue : hors du thread audio.
-    void prepare (const std::vector<SpeakerDef>& layout, const HrtfSet* hrtf, double sampleRate, int maxBlockSize, int latency)
+    // output : format de sortie s'il n'est pas celui de l'entree (haut-parleurs seulement)
+    void prepare (const std::vector<SpeakerDef>& layout, const HrtfSet* hrtf, double sampleRate, int maxBlockSize, int latency,
+                  const std::vector<SpeakerDef>* output = nullptr, bool surroundsAtRear = false)
     {
-        spk = layout;
+        if (output != nullptr && hrtf == nullptr)
+        {
+            VbapRenderer v;
+            v.setLayout (*output);
+            map.set (layout, v, surroundsAtRear);
+        }
+        else map.setSame (layout);
+        spk = map.from;
+        outSpk = output != nullptr && hrtf == nullptr ? *output : spk;
         nCh = std::min (kMax, (int) spk.size());
         fs = sampleRate;
         maxBlock = std::max (1, maxBlockSize);
@@ -38,13 +114,11 @@ public:
         hasTop = false;
         dirSrc.clear();
         for (int c = 0; c < nCh; ++c)
-        {
-            hasTop = hasTop || spk[(size_t) c].el > 30.0f;
             if (! spk[(size_t) c].lfe) dirSrc.push_back (c);
-        }
+        for (auto& d : outSpk) hasTop = hasTop || d.el > 30.0f;
 
         // en binaural la salle est jouee sur 12 haut-parleurs virtuels (7.1.4), quel que soit le bed
-        vbap.setLayout (binaural ? presetLayout (12) : spk);
+        vbap.setLayout (binaural ? presetLayout (12) : outSpk);
         nBus = vbap.numChannels();
         room.prepare (&vbap, fs, (int) dirSrc.size());
         wetBuf.assign ((size_t) (nBus * maxBlock), 0.0f);
@@ -101,15 +175,15 @@ public:
     // haut-parleurs qui recoivent la salle (sortie haut-parleurs) : centre (dialogue) et plafond peuvent en etre exclus
     void setRoomSpeakers (bool centre, bool ceiling)
     {
-        for (int c = 0; c < nCh; ++c)
+        for (int c = 0; c < std::min (kMax, (int) outSpk.size()); ++c)
         {
-            const auto& d = spk[(size_t) c];
+            const auto& d = outSpk[(size_t) c];
             const bool isTop = d.el > 30.0f, isCentre = ! isTop && std::abs (d.az) < 0.5f;
             busTarget[c] = (isTop && ! ceiling) || (isCentre && ! centre) ? 0.0f : 1.0f;
         }
     }
 
-    // ch[canal][i], n <= maxBlock. Haut-parleurs : remplace les canaux. Stereo : ecrit ch[0] et ch[1].
+    // ch[canal][i], n <= maxBlock. Haut-parleurs : remplace les canaux (autant que le plus grand des deux formats). Stereo : ecrit ch[0] et ch[1].
     Levels process (float* const* ch, int n)
     {
         Levels lv;
@@ -162,12 +236,12 @@ private:
         air = first ? cut : air + smooth * (cut - air);
         const float k = air < 17000.0f ? std::exp (-6.2831853f * air / (float) fs) : 0.0f;
 
-        for (int c = 0; c < nCh; ++c) std::fill (ch[c], ch[c] + n, 0.0f);
+        for (int c = 0; c < nBus; ++c) std::fill (ch[c], ch[c] + n, 0.0f);
         for (int s = 0; s < nCh; ++s)
         {
             float tgt[kMax] = {};
             const auto& d = spk[(size_t) s];
-            if (d.lfe || still) tgt[s] = 1.0f;
+            if (d.lfe || still) std::copy (map.g[s], map.g[s] + kMax, tgt);
             else vbap.gains (d.az + rot, raised (d.el), tgt);
 
             float* x = &dryBuf[(size_t) (s * maxBlock)];
@@ -176,7 +250,7 @@ private:
             else
                 lp[s] = n > 0 ? x[n - 1] : 0.0f;
 
-            for (int c = 0; c < nCh; ++c)
+            for (int c = 0; c < nBus; ++c)
             {
                 const float to = approach (gains[s][c], tgt[c] * g), from = first ? to : gains[s][c];
                 gains[s][c] = to;
@@ -185,7 +259,7 @@ private:
                 for (int i = 0; i < n; ++i) ch[c][i] += (from + step * (float) (i + 1)) * in[s][i];
             }
         }
-        for (int c = 0; c < nCh; ++c)
+        for (int c = 0; c < nBus; ++c)
         {
             double e = 0.0;
             const float b1 = approach (busGain[c], busTarget[c]), b0 = first ? b1 : busGain[c];
@@ -197,8 +271,8 @@ private:
                 ch[c][i] += bus[c][i];
                 e += (double) ch[c][i] * ch[c][i];
             }
-            if (spk[(size_t) c].az >= 0.0f) lv.left += e;
-            if (spk[(size_t) c].az <= 0.0f) lv.right += e;
+            if (outSpk[(size_t) c].az >= 0.0f) lv.left += e;
+            if (outSpk[(size_t) c].az <= 0.0f) lv.right += e;
         }
     }
 
@@ -293,7 +367,8 @@ private:
         gr = a * std::sin (th);
     }
 
-    std::vector<SpeakerDef> spk;
+    std::vector<SpeakerDef> spk, outSpk;   // entree, sortie
+    BedMap map;
     std::vector<int> dirSrc;   // canaux qui ont une direction (tous sauf le LFE)
     VbapRenderer vbap;
     SpeakerRoom room;

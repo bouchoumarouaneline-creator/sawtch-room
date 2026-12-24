@@ -117,6 +117,7 @@ SawtchWebEditor::SawtchWebEditor (juce::AudioProcessor& p, juce::AudioProcessorV
         })
         .withNativeFunction ("distUpdate", [&state] (const juce::Array<juce::var>&, juce::WebBrowserComponent::NativeFunctionCompletion done)
         {
+            state.state.setProperty ("bedLaw", 1, nullptr);   // Ls/Rs d'un 5.1 a 110 deg sur un bus 7.1.x
             state.state.setProperty ("distLaw", sawtch::DistanceLaw::kLatest, nullptr);   // projet d'avant : l'utilisateur choisit le nouveau niveau de distance
             done (juce::var (true));
         })

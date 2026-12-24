@@ -210,7 +210,7 @@ inline bool bedSpeaker (const std::string& label, float& az, float& el)
 struct Wav
 {
     int channels = 0, bits = 0, fmtTag = 0; uint32_t rate = 0;
-    uint64_t dataPos = 0, dataBytes = 0;
+    uint64_t dataPos = 0, dataBytes = 0, timeRef = 0;   // timeRef (bext) : echantillons depuis minuit
     std::string axml; std::vector<uint8_t> chna;
 };
 
@@ -232,6 +232,7 @@ inline bool readWavHeader (std::ifstream& f, Wav& w)
             if (tag == 0xFFFE && sz >= 26) { f.seekg (8, std::ios::cur); uint16_t sub; f.read ((char*) &sub, 2); w.fmtTag = sub; }
         }
         else if (! std::memcmp (id, "ds64", 4)) { f.seekg (8, std::ios::cur); f.read ((char*) &ds64Data, 8); }
+        else if (! std::memcmp (id, "bext", 4) && sz >= 346) { f.seekg (338, std::ios::cur); f.read ((char*) &w.timeRef, 8); }
         else if (! std::memcmp (id, "data", 4)) { w.dataPos = pos; w.dataBytes = (sz == 0xFFFFFFFFu && ds64Data) ? ds64Data : sz; }
         else if (! std::memcmp (id, "axml", 4)) { w.axml.resize (sz); f.read (&w.axml[0], sz); }
         else if (! std::memcmp (id, "chna", 4)) { w.chna.resize (sz); f.read ((char*) w.chna.data(), sz); }
@@ -287,6 +288,8 @@ inline std::string xmlText (std::string s)
 class File
 {
 public:
+    File() = default;
+    virtual ~File() = default;
     Wav w;
     std::vector<Item> items;
     std::uint64_t frames = 0;
@@ -348,7 +351,7 @@ public:
     }
 
     // n trames a partir de pos, un tampon par canal ; zero apres la fin
-    void read (std::uint64_t pos, int n, std::vector<std::vector<float>>& pcm)
+    virtual void read (std::uint64_t pos, int n, std::vector<std::vector<float>>& pcm)
     {
         const int nIn = pos < frames ? (int) std::min<std::uint64_t> ((std::uint64_t) n, frames - pos) : 0;
         const size_t fr = (size_t) (bps * w.channels);
@@ -378,6 +381,11 @@ public:
         }
     }
 
+    // source en direct (AdmLive.h) : positions recues, et pas de retard ajoute
+    virtual bool live() const { return false; }
+    virtual void place (size_t item, float& az, float& el) const { (void) item; (void) az; (void) el; }
+    virtual void cube (size_t item, float& x, float& y, float& z) const { (void) item; (void) x; (void) y; (void) z; }
+
 private:
     std::ifstream f;
     std::streamoff next = -1;
@@ -390,6 +398,9 @@ inline size_t blockAt (const std::vector<Block>& bl, double t)
     const auto it = std::upper_bound (bl.begin(), bl.end(), t, [] (double v, const Block& b) { return v < b.t0; });
     return it == bl.begin() ? 0 : (size_t) (it - bl.begin()) - 1;
 }
+
+// recoit les pistes telles que lues, avant le rendu casque (niveaux 7.1.2, AdmSpeakers.h)
+struct Tap { virtual ~Tap() = default; virtual void block (const std::vector<std::vector<float>>& pcm, std::uint64_t pos, int n) = 0; };
 
 // ------------------------------------------------------------------------------------------- rendu
 // Meme loi de distance que SAWTCH PANNER (PannerCore.h) : son direct a 0 dB a 2.5 m, LFE compris.
@@ -435,13 +446,15 @@ public:
             const Item& it = f.items[k]; Voice& v = voices[k];
             v.src = -1.0f; v.blk = blockAt (it.chan->blocks, t); v.gain = 1.0f; v.user = v.target.load();
             if (! it.chan->blocks.empty()) { float a, e; stateAt (it.chan->blocks, v.blk, t, a, e, v.gain); }
-            if (it.lfe) { v.dl.prepare (kLatency); continue; }
+            if (it.lfe) { v.dl.prepare (delay()); continue; }
             clear (v);
         }
     }
 
     std::uint64_t position() const { return pos; }
     void setHrtf (const HrtfSet* h) { set = h; }   // pris en compte au prochain seek()
+    void setTap (Tap* t) { tap = t; }
+    void setHeadphones (bool b) { ears = b; }   // faux : niveaux et Tap seulement, sortie en silence (enceintes)
 
     // gain de l'utilisateur (muet/solo), applique en fondu sur un bloc ; de n'importe quel thread
     void setGain (size_t item, float g) { voices[item].target.store (g); }
@@ -451,12 +464,13 @@ public:
     void process (float* L, float* R, int n)
     {
         f.read (pos, n, pcm);
+        if (tap) tap->block (pcm, pos, n);
         const double tNow = (double) pos / f.w.rate, tEnd = (double) (pos + (std::uint64_t) n) / f.w.rate;
         acc.assign ((size_t) nThreads * 2, std::vector<float> ((size_t) n, 0.0f));
         ready (n, tNow, tEnd);
         std::vector<std::thread> pool;
-        for (int th = 1; th < nThreads; ++th) pool.emplace_back ([=] { work (th, n); });
-        work (0, n);
+        for (int th = 1; ears && th < nThreads; ++th) pool.emplace_back ([=] { work (th, n); });
+        if (ears) work (0, n);
         for (auto& th : pool) th.join();
         std::fill (L, L + n, 0.0f); std::fill (R, R + n, 0.0f);
         for (int th = 0; th < nThreads; ++th)
@@ -476,11 +490,13 @@ private:
         std::atomic<float> target { 1.0f }, lv { 0.0f };
     };
 
+    int delay() const { return f.live() ? 1 : kLatency; }   // le retard ne sert qu'a s'aligner sur le moteur avec salle
+
     // filtres et retards d'une voix a zero
     void clear (Voice& v)
     {
         v.src = -1.0f;
-        v.dl.prepare (kLatency); v.dr.prepare (kLatency);
+        v.dl.prepare (delay()); v.dr.prepare (delay());
         if (roomMix > 0.001f)
         {
             v.eng.reset (new SpatialEngine());
@@ -512,6 +528,7 @@ private:
                     for (int i = 0; i < n; ++i) x[i] *= v.gain + (g - v.gain) * (float) (i + 1) / (float) n;
                 v.gain = g;
             }
+            if (it.isObject) f.place (k, az, el);
             const float u = v.target.load();
             if (u != 1.0f || v.user != 1.0f)
                 for (int i = 0; i < n; ++i) x[i] *= v.user + (u - v.user) * (float) (i + 1) / (float) n;
@@ -604,6 +621,7 @@ private:
     struct Front { size_t item = 0; StereoCentre split; std::vector<float> feed[StereoCentre::kFeeds]; Voice side[2]; };   // side : +15, -15 degres
     std::vector<std::unique_ptr<Front>> fronts;
     std::uint64_t pos = 0;
+    Tap* tap = nullptr; bool ears = true;
 };
 
 // Rendu complet. progress (0..1) renvoie faux pour annuler. Sortie sans la latence du moteur.

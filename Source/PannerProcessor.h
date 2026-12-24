@@ -8,6 +8,7 @@
 
 #include "BedCore.h"
 #include "BedMotion.h"
+#include "ChannelInfo.h"
 #include "HrtfBank.h"
 #include "LayoutUtil.h"
 #include "LfeSend.h"
@@ -52,6 +53,9 @@ public:
 
     // nom et couleur de la piste donnes par le DAW (Nuendo/Cubase : oui)
     void updateTrackProperties (const TrackProperties& properties) override;
+
+    // VST3 : place du plugin, numero et identifiant de la voie
+    juce::VST3ClientExtensions* getVST3ClientExtensions() override { return &channelListener; }
 
     juce::AudioProcessorValueTreeState apvts;
 
@@ -109,6 +113,18 @@ private:
     bool roomOnlyOn() const { return hasBedInput() && pRoomOnly->load() > 0.5f; }
     bool bedModeOn() const { return hasBedInput() && (pBedMode->load() > 0.5f || pRoomOnly->load() > 0.5f); }
     void processModes (juce::AudioBuffer<float>& buffer);
+
+    // le DAW donne un format en entree et un autre en sortie (panner de voie : piste 5.1 vers un bus 7.1.4)
+    bool isAdapting() const { return hasBedInput() && getTotalNumOutputChannels() > 2 && getChannelLayoutOfBus (true, 0) != getChannelLayoutOfBus (false, 0); }
+    void convertBed (juce::AudioBuffer<float>& buffer);   // reglages neutres, sans moteur (sans licence)
+    sawtch::BedMap bedMap;                 // pour les canaux que le mode OBJECT ne bouge pas
+    bool adapting = false;
+    std::atomic<bool> outHasTop { false };
+    int lfeInCh = -1;                      // canal LFE de l'entree (-1 : aucun)
+    // place de Ls/Rs quand un 5.1 va vers un bus avec cotes et arriere : 1 = 110 deg ; 0 = arriere (projet d'avant). "bedLaw" dans le projet.
+    std::atomic<int> bedLaw { 1 };
+    int bedLawInUse = 1;
+    void readBedLaw() { bedLaw.store ((int) apvts.state.getProperty ("bedLaw", 0)); }
     // envoi LFE : actif si la sortie a un canal LFE, hors bypass et hors mode ROOM
     void processMultichannel (juce::AudioBuffer<float>& buffer);
     float lfeAmount() const { return lfeOut >= 0 && pBypass->load() < 0.5f && ! roomOnlyOn() ? pLfe->load() * 0.01f : 0.0f; }
@@ -134,7 +150,7 @@ private:
     int speakerChannels = 0, bedChannels = 0;
     float curGA[16] = {}, curGB[16] = {}, tgtGA[16] = {}, tgtGB[16] = {};
     bool gainsInit = false;
-    std::vector<float> bedL, bedR, bedZero, roomIn;
+    std::vector<float> bedL, bedR, bedZero, roomIn, restBuf;
 
     int maxBlock = 512;
     double sampleRateHz = 48000.0;
@@ -167,6 +183,10 @@ private:
     void nameBedSlots();
     void publishBed (int count, float roomLevel);
     juce::CriticalSection trackLock;
+    void setChannelInfo (const sawtchui::ChannelInfo& info);
+    sawtchui::ChannelInfo channelInfo;     // sous trackLock
+    std::atomic<std::uint32_t> channelOrder { 0 };
+    juce::SharedResourcePointer<sawtchui::ChannelUse> channelUse;
     juce::String trackName;
     juce::uint32 trackColour = 0xff8b88ffu;
     std::atomic<std::int64_t> lastAudioMs { 0 };
@@ -179,6 +199,8 @@ private:
     juce::SharedResourcePointer<sawtchui::IntroOnce> introOnce;   // garde en vie tant que la session est ouverte
     juce::String lastTrackKey, lastMasterKey;
     int uiTick = 0;
+
+    sawtchui::ChannelListener channelListener { [this] (const sawtchui::ChannelInfo& i) { setChannelInfo (i); } };   // en dernier : detruit en premier
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SawtchPannerProcessor)
 };

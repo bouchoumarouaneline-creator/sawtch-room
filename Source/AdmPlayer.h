@@ -5,7 +5,7 @@
 #include <condition_variable>
 #include <mutex>
 
-#include "AdmCore.h"
+#include "AdmSpeakers.h"
 
 namespace sawtch
 {
@@ -16,9 +16,9 @@ class Player
 public:
     static constexpr int kRing = 8192;   // ~170 ms a 48 kHz : muet/solo reagissent vite, sans coupure
 
-    Player (File& file, const HrtfSet* hrtf) : f (file), r (file, hrtf), rl (kRing), rr (kRing)
+    Player (File& file, const HrtfSet* hrtf) : f (file), r (file, hrtf), bus (file, *layoutFor ("7.1.2")), rl (kRing), rr (kRing)
     {
-        eq.prepare (file.w.rate); eq.setCoeffs (flatCoeffs());
+        eq.prepare (file.w.rate); eq.setCoeffs (flatCoeffs()); r.setTap (&bus);
         th = std::thread ([this] { run(); });
     }
     ~Player() { { std::lock_guard<std::mutex> g (m); quit = true; } cv.notify_all(); th.join(); }
@@ -27,6 +27,7 @@ public:
 
     std::uint64_t length() const { return f.frames; }
     std::uint64_t position() const { return heard.load(); }
+    std::int64_t next() const { return nextAt.load(); }   // position exacte de l'echantillon que pull() donnera ensuite
     bool playing() const { return play.load(); }
     bool finished() const { return ended.load(); }
     void setPlaying (bool on)
@@ -47,9 +48,10 @@ public:
     }
     void setVolume (float v) { vol.store (v); }
     void setEq (const EqCoeffs& c) { std::lock_guard<std::mutex> g (m); newEq = c; hasEq = true; }
-    void setGain (size_t item, float g) { r.setGain (item, g); }
+    void setGain (size_t item, float g) { r.setGain (item, g); bus.setGain (item, g); }
     float level (size_t item) const { return r.level (item); }
     float takePeak (int ch) { return peak[ch].exchange (0.0f); }
+    float takeBus (int ch) { return bus.takePeak (ch); }   // niveaux 7.1.2 du mix (ordre de Layout), avant volume et correction casque
     int underruns() const { return under.load(); }
     bool ready() const { std::lock_guard<std::mutex> g (m); return ! hasSeek && (count >= kRing / 2 || rendered >= end()); }   // tests
 
@@ -57,6 +59,7 @@ public:
     void pull (float* L, float* R, int n)
     {
         std::unique_lock<std::mutex> g (m, std::try_to_lock);
+        for (int i = 0; i < 2000 && ! g.owns_lock(); ++i) (void) g.try_lock();   // le rendu ne le tient que le temps d'une copie (< 1 us) : sans ca, un bloc de silence
         const bool ok = g.owns_lock() && ! hasSeek;
         const bool on = play.load();
         const float v = vol.load();
@@ -84,7 +87,7 @@ public:
         {
             const std::uint64_t left = end() > rendered ? 1 : 0;
             if (on && k < n && left) under.fetch_add (1);
-            count -= k; out += (std::uint64_t) k;
+            count -= k; out += (std::uint64_t) k; nextAt.store ((std::int64_t) (base + out) - Renderer::kLatency);
             const std::uint64_t at = base + (out > (std::uint64_t) Renderer::kLatency ? out - Renderer::kLatency : 0);
             heard.store (std::min (at, f.frames));
             if (on && ! left && count == 0) { play.store (false); ended.store (true); heard.store (f.frames); }
@@ -130,14 +133,14 @@ private:
         }
     }
 
-    File& f; Renderer r; StereoEq eq;
+    File& f; Renderer r; SpeakerMix bus; StereoEq eq;
     mutable std::mutex m; std::condition_variable cv; std::thread th;
     std::vector<float> rl, rr;
     int rd = 0, wr = 0, count = 0;
     const HrtfSet* newSet = nullptr;
     std::uint64_t rendered = 0, base = 0, out = 0, want = 0;
     bool quit = false, hasSeek = false, hasEq = false, flushed = false; EqCoeffs newEq;
-    std::atomic<std::uint64_t> heard { 0 };
+    std::atomic<std::uint64_t> heard { 0 }; std::atomic<std::int64_t> nextAt { 0 };
     std::atomic<bool> play { false }, ended { false };
     std::atomic<float> vol { 1.0f }, peak[2] { { 0.0f }, { 0.0f } };
     std::atomic<int> under { 0 };
