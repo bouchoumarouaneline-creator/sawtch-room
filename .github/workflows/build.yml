@@ -30,10 +30,15 @@ jobs:
           clang++ -O2 -std=c++17 -pthread -ISource tools/adm/sawtch_adm.cpp -o t/sawtch_adm
           python3 tests/test_adm.py t/sawtch_adm Resources/hrtf_sadie_d2_48k.bin
           python3 tests/check_adm_ui.py
+          clang++ -O2 -std=c++17 -pthread -ISource tests/test_osc.cpp -o t/osc && ./t/osc
+          clang++ -O2 -std=c++17 -pthread -ISource tests/test_live.cpp -o t/live && ./t/live Resources/hrtf_sadie_d2_48k.bin
+          clang++ -O2 -std=c++17 -pthread -ISource tests/test_monitor.cpp -o t/monitor && ./t/monitor Resources/hrtf_sadie_d2_48k.bin
+          clang++ -O2 -std=c++17 -pthread -ISource tests/test_speakers.cpp -o t/speakers && ./t/speakers t Resources/hrtf_sadie_d2_48k.bin
           clang++ -O2 -std=c++17 -ISource tools/adm/stereo_to_adm.cpp -o t/stereo_to_adm
           python3 tests/test_stereo_adm.py t/stereo_to_adm t/sample_adm.wav
           clang++ -O2 -std=c++17 -pthread -ISource tests/test_player.cpp -o t/player
           ./t/player Resources/hrtf_sadie_d2_48k.bin t/sample_adm.wav
+          clang++ -O2 -std=c++17 -pthread -ISource tests/test_timecode.cpp -o t/timecode && ./t/timecode Resources/hrtf_sadie_d2_48k.bin t/sample_adm.wav
 
       - name: Configure (macOS, universal arm64 + Intel)
         if: runner.os == 'macOS'
