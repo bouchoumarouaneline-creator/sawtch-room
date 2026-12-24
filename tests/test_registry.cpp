@@ -1,5 +1,5 @@
 // Tests du registre partage (plusieurs "plugins" dans un process, puis plusieurs process).  Compilation :
-//   g++ -O2 -std=c++17 -pthread -Wall -Wextra -I../Source test_registry.cpp -o test_registry && ./test_registry
+//   g++ -O2 -std=c++17 -pthread -Wall -Wextra -I../core test_registry.cpp -o test_registry && ./test_registry
 #include "SharedRegistry.h"
 #include <cstdio>
 #include <set>

@@ -1,83 +1,42 @@
 name: Build SAWTCH ROOM
 
+# Le numero de ce workflow donne la version (0.4.<numero>) : ne pas renommer ni remplacer ce fichier.
 on:
   push:
+    branches: ['**']
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE']
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# un nouvel envoi arrete le build precedent de la meme branche
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, windows-latest]
-    runs-on: ${{ matrix.os }}
+  # avant de compiler : si un test echoue, aucun plugin n'est livre
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tests (sound engine, ADM, shared memory, interfaces)
+        run: bash tests/run_all.sh
+
+  windows:
+    needs: tests
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
 
-      # avant de compiler : si un test echoue, aucun plugin n'est livre
-      - name: Tests (sound engine, shared memory, headphone EQ, interface links)
-        if: runner.os == 'macOS'
-        run: |
-          python3 tests/check_ui.py
-          mkdir -p t
-          for n in core room engine registry eq lfe bed distance tone centre; do
-            clang++ -O2 -std=c++17 -pthread -ISource tests/test_$n.cpp -o t/$n
-            ./t/$n Resources/hrtf_sadie_d2_48k.bin
-          done
-          clang++ -O2 -std=c++17 -pthread -ISource tools/adm/sawtch_adm.cpp -o t/sawtch_adm
-          python3 tests/test_adm.py t/sawtch_adm Resources/hrtf_sadie_d2_48k.bin
-          python3 tests/check_adm_ui.py
-          clang++ -O2 -std=c++17 -pthread -ISource tests/test_osc.cpp -o t/osc && ./t/osc
-          clang++ -O2 -std=c++17 -pthread -ISource tests/test_live.cpp -o t/live && ./t/live Resources/hrtf_sadie_d2_48k.bin
-          clang++ -O2 -std=c++17 -pthread -ISource tests/test_monitor.cpp -o t/monitor && ./t/monitor Resources/hrtf_sadie_d2_48k.bin
-          clang++ -O2 -std=c++17 -pthread -ISource tests/test_speakers.cpp -o t/speakers && ./t/speakers t Resources/hrtf_sadie_d2_48k.bin
-          clang++ -O2 -std=c++17 -ISource tools/adm/stereo_to_adm.cpp -o t/stereo_to_adm
-          python3 tests/test_stereo_adm.py t/stereo_to_adm t/sample_adm.wav
-          clang++ -O2 -std=c++17 -pthread -ISource tests/test_player.cpp -o t/player
-          ./t/player Resources/hrtf_sadie_d2_48k.bin t/sample_adm.wav
-          clang++ -O2 -std=c++17 -pthread -ISource tests/test_timecode.cpp -o t/timecode && ./t/timecode Resources/hrtf_sadie_d2_48k.bin t/sample_adm.wav
-
-      - name: Configure (macOS, universal arm64 + Intel)
-        if: runner.os == 'macOS'
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
-
       - name: Configure (Windows)
-        if: runner.os == 'Windows'
         run: cmake -S . -B build
 
       - name: Build
         run: cmake --build build --config Release --parallel
 
-      - name: Package (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          mkdir out
-          for n in "SAWTCH PANNER" "SAWTCH 8D ROOM"; do
-            cp -R "$(find build -name "$n.vst3" -type d | head -1)" out/
-            cp -R "$(find build -name "$n.component" -type d | head -1)" out/
-          done
-          for b in out/*; do codesign --force --deep -s - "$b"; codesign --verify --deep --strict "$b"; done
-          grep -q '"Spatial"' "out/SAWTCH PANNER.vst3/Contents/Resources/moduleinfo.json"
-          cd out && zip -r -y ../SAWTCH-mac.zip .
-
-      # le test d'Apple : un AU refuse par auval n'apparait pas dans Logic
-      - name: Audio Unit validation (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R out/*.component ~/Library/Audio/Plug-Ins/Components/
-          killall -9 AudioComponentRegistrar || true
-          for c in Spnr Smst; do
-            for i in $(seq 1 12); do auval -a 2>/dev/null > au.txt || true; grep -q "$c Sawt" au.txt && break; sleep 5; done
-            auval -v aufx $c Sawt > auval.txt 2>&1 || { cat auval.txt; exit 1; }
-            tail -3 auval.txt
-          done
-
       - name: Package (Windows)
-        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           New-Item -ItemType Directory out | Out-Null
@@ -92,30 +51,20 @@ jobs:
           name: SAWTCH-${{ runner.os }}
           path: SAWTCH-*.zip
           if-no-files-found: error
+          retention-days: 14
 
       - name: Build ADM renderer
         continue-on-error: true
         run: cmake --build build --config Release --target sawtch_adm
 
-      - name: Package ADM renderer (macOS)
-        if: runner.os == 'macOS'
-        continue-on-error: true
-        run: |
-          mkdir -p adm/SAWTCH-ADM
-          cp "$(find build -name sawtch_adm -type f | head -1)" adm/SAWTCH-ADM/
-          cp Resources/hrtf_sadie_d2_48k.bin tools/adm/README.md tools/adm/render_adm.command adm/SAWTCH-ADM/
-          chmod +x adm/SAWTCH-ADM/sawtch_adm adm/SAWTCH-ADM/render_adm.command
-          codesign --force -s - adm/SAWTCH-ADM/sawtch_adm
-          cd adm && zip -r -y ../ADM-renderer-mac.zip SAWTCH-ADM
-
       - name: Package ADM renderer (Windows)
-        if: runner.os == 'Windows'
         continue-on-error: true
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force adm/SAWTCH-ADM | Out-Null
           Copy-Item (Get-ChildItem -Path build -Recurse -Filter sawtch_adm.exe | Select-Object -First 1).FullName adm/SAWTCH-ADM/
-          Copy-Item Resources/hrtf_sadie_d2_48k.bin, tools/adm/README.md adm/SAWTCH-ADM/
+          Copy-Item Resources/hrtf_sadie_d2_48k.bin adm/SAWTCH-ADM/
+          Copy-Item docs/adm-tools.md adm/SAWTCH-ADM/README.md
           Compress-Archive -Path adm/SAWTCH-ADM -DestinationPath ADM-renderer-windows.zip
 
       - uses: actions/upload-artifact@v6
@@ -123,16 +72,84 @@ jobs:
         with:
           name: SAWTCH-ADM-${{ runner.os }}
           path: ADM-renderer-*.zip
+          retention-days: 14
+
+  # GitHub manque parfois de machines Mac : "Re-run failed jobs" relance ce job seul, avec le meme numero de version
+  macos:
+    needs: tests
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Tests on Apple Silicon
+        run: bash tests/run_all.sh
+
+      - name: Configure (macOS, universal arm64 + Intel)
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Package (macOS)
+        run: |
+          mkdir out
+          for n in "SAWTCH PANNER" "SAWTCH 8D ROOM"; do
+            cp -R "$(find build -name "$n.vst3" -type d | head -1)" out/
+            cp -R "$(find build -name "$n.component" -type d | head -1)" out/
+          done
+          for b in out/*; do codesign --force --deep -s - "$b"; codesign --verify --deep --strict "$b"; done
+          grep -q '"Spatial"' "out/SAWTCH PANNER.vst3/Contents/Resources/moduleinfo.json"
+          cd out && zip -r -y ../SAWTCH-mac.zip .
+
+      # le test d'Apple : un AU refuse par auval n'apparait pas dans Logic
+      - name: Audio Unit validation (macOS)
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R out/*.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          for c in Spnr Smst; do
+            for i in $(seq 1 12); do auval -a 2>/dev/null > au.txt || true; grep -q "$c Sawt" au.txt && break; sleep 5; done
+            auval -v aufx $c Sawt > auval.txt 2>&1 || { cat auval.txt; exit 1; }
+            tail -3 auval.txt
+          done
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: SAWTCH-${{ runner.os }}
+          path: SAWTCH-*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build ADM renderer
+        continue-on-error: true
+        run: cmake --build build --config Release --target sawtch_adm
+
+      - name: Package ADM renderer (macOS)
+        continue-on-error: true
+        run: |
+          mkdir -p adm/SAWTCH-ADM
+          cp "$(find build -name sawtch_adm -type f | head -1)" adm/SAWTCH-ADM/
+          cp Resources/hrtf_sadie_d2_48k.bin tools/adm/render_adm.command adm/SAWTCH-ADM/
+          cp docs/adm-tools.md adm/SAWTCH-ADM/README.md
+          chmod +x adm/SAWTCH-ADM/sawtch_adm adm/SAWTCH-ADM/render_adm.command
+          codesign --force -s - adm/SAWTCH-ADM/sawtch_adm
+          cd adm && zip -r -y ../ADM-renderer-mac.zip SAWTCH-ADM
+
+      - uses: actions/upload-artifact@v6
+        continue-on-error: true
+        with:
+          name: SAWTCH-ADM-${{ runner.os }}
+          path: ADM-renderer-*.zip
+          retention-days: 14
 
       - name: SAWTCH ADM app (macOS, universal)
-        if: runner.os == 'macOS'
         run: |
           bash apps/adm/build_app.sh app "0.1.${GITHUB_RUN_NUMBER}"
           cd app && zip -r -y -q ../SAWTCH-ADM-app-mac.zip "SAWTCH ADM.app"
 
       - uses: actions/upload-artifact@v6
-        if: runner.os == 'macOS'
         with:
           name: SAWTCH-ADM-app
           path: SAWTCH-ADM-app-mac.zip
           if-no-files-found: error
+          retention-days: 14

@@ -1,5 +1,5 @@
 // Tests du coeur DSP (sans JUCE).  Compilation :
-//   g++ -O2 -std=c++17 -Wall -Wextra -I../Source test_core.cpp -o test_core && ./test_core ../Resources/hrtf_sadie_d2_48k.bin
+//   g++ -O2 -std=c++17 -Wall -Wextra -I../core test_core.cpp -o test_core && ./test_core ../Resources/hrtf_sadie_d2_48k.bin
 #include "PannerCore.h"
 #include <cstdio>
 #include <fstream>

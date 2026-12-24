@@ -7,7 +7,7 @@ app="$out/SAWTCH ADM.app"
 if [ -e "$app" ]; then echo "existe deja : $app" >&2; exit 1; fi
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 flags=(); for a in ${ARCHS:-arm64 x86_64}; do flags+=(-arch "$a"); done
-clang++ "${flags[@]}" -O2 -std=c++17 -fobjc-arc -Wall -Wextra -Wno-missing-braces -mmacosx-version-min=11.0 -I"$root/Source" "$@" "$root/apps/adm/AdmApp.mm" \
+clang++ "${flags[@]}" -O2 -std=c++17 -fobjc-arc -Wall -Wextra -Wno-missing-braces -mmacosx-version-min=11.0 -I"$root/core" -I"$root/core/adm" "$@" "$root/apps/adm/AdmApp.mm" \
   -framework Cocoa -framework WebKit -framework AudioToolbox -framework AVFoundation -framework CoreAudio -framework CoreMIDI -framework Security -o "$app/Contents/MacOS/SAWTCH ADM"
 sed "s/@VERSION@/$ver/g" "$root/apps/adm/Info.plist" > "$app/Contents/Info.plist"
 cp "$root/apps/adm/adm.html" "$root/apps/adm/AppIcon.icns" "$root/Resources/hrtf_sadie_d2_48k.bin" "$app/Contents/Resources/"

@@ -1,5 +1,5 @@
 // Tests du moteur spatial complet (thread de fond inclus).  Compilation :
-//   g++ -O2 -std=c++17 -pthread -Wall -Wextra -I../Source test_engine.cpp -o test_engine && ./test_engine ../Resources/hrtf_sadie_d2_48k.bin
+//   g++ -O2 -std=c++17 -pthread -Wall -Wextra -I../core test_engine.cpp -o test_engine && ./test_engine ../Resources/hrtf_sadie_d2_48k.bin
 #include "SpatialEngine.h"
 #include <cstdio>
 #include <fstream>

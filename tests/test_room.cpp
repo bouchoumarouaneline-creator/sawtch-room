@@ -1,5 +1,5 @@
 // Tests du coeur Room.  Compilation :
-//   g++ -O2 -std=c++17 -Wall -Wextra -I../Source test_room.cpp -o test_room && ./test_room ../Resources/hrtf_sadie_d2_48k.bin
+//   g++ -O2 -std=c++17 -Wall -Wextra -I../core test_room.cpp -o test_room && ./test_room ../Resources/hrtf_sadie_d2_48k.bin
 #include "RoomCore.h"
 #include <chrono>
 #include <cstdio>

@@ -8,7 +8,7 @@
 
 namespace sawtchui
 {
-// Les ids et les plages DOIVENT correspondre a Resources/ui/index.html (const PRM)
+// Les ids et les plages DOIVENT correspondre a plugins/ui/index.html (const PRM)
 struct ParamDef
 {
     const char* id;

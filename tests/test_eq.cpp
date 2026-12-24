@@ -1,5 +1,5 @@
 // Tests de la correction casque.  Compilation :
-//   g++ -O2 -std=c++17 -pthread -Wall -Wextra -I../Source test_eq.cpp -o test_eq && ./test_eq
+//   g++ -O2 -std=c++17 -pthread -Wall -Wextra -I../core test_eq.cpp -o test_eq && ./test_eq
 #include "HeadphoneEQ.h"
 #include <chrono>
 #include <clocale>

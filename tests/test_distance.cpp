@@ -1,5 +1,5 @@
 // Tests de la loi de distance (inverse du carre).  Compilation :
-//   g++ -O2 -std=c++17 -Wall -Wextra -pthread -I../Source test_distance.cpp -o test_distance && ./test_distance hrtf.bin
+//   g++ -O2 -std=c++17 -Wall -Wextra -pthread -I../core test_distance.cpp -o test_distance && ./test_distance hrtf.bin
 #include "SpatialEngine.h"
 #include <cstdio>
 #include <fstream>

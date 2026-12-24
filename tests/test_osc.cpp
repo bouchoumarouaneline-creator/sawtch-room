@@ -1,4 +1,4 @@
-// Tests de la reception ADM-OSC (Source/AdmOsc.h) : messages, bundles, paquets abimes, vrai envoi UDP local.
+// Tests de la reception ADM-OSC (core/adm/AdmOsc.h) : messages, bundles, paquets abimes, vrai envoi UDP local.
 #include "AdmOsc.h"
 #include <cstdio>
 #include <random>

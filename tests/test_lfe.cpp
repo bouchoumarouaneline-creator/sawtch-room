@@ -1,5 +1,5 @@
 // Tests de l'envoi LFE.  Compilation :
-//   g++ -O2 -std=c++17 -Wall -Wextra -I../Source test_lfe.cpp -o test_lfe && ./test_lfe
+//   g++ -O2 -std=c++17 -Wall -Wextra -I../core test_lfe.cpp -o test_lfe && ./test_lfe
 #include "LfeSend.h"
 #include <cstdio>
 #include <vector>

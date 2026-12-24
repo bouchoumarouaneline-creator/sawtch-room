@@ -4,7 +4,7 @@
   python3 make_keypair.py [fichier_prive.json]
 
 - La cle PRIVEE reste chez toi (ne jamais la mettre sur GitHub, ne jamais l'envoyer a un client).
-- Le module PUBLIC est a coller dans Source/License.h (kModulusHex).
+- Le module PUBLIC est a coller dans core/LicensePublicKey.h (kModulusHex).
 Pur Python, aucune dependance.
 """
 import json, os, random, sys
@@ -49,7 +49,7 @@ def main():
         json.dump({"n": "%x" % n, "e": "%x" % e, "d": "%x" % d}, f)
     os.chmod(path, 0o600)
     print("Cle privee ecrite dans", path)
-    print("Module public (a coller dans Source/License.h) :")
+    print("Module public (a coller dans core/LicensePublicKey.h) :")
     print("%x" % n)
 
 if __name__ == "__main__":

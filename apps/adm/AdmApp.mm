@@ -1,5 +1,5 @@
 // SAWTCH ADM - application macOS : ouvre un ADM BWF, l'ecoute au casque, montre les objets, exporte en binaural.
-// Cocoa + WKWebView + CoreAudio, sans JUCE. Le moteur est dans Source/Adm*.h, l'interface dans apps/adm/adm.html.
+// Cocoa + WKWebView + CoreAudio, sans JUCE. Le moteur est dans core/adm/, l'interface dans apps/adm/adm.html.
 #import <AVFoundation/AVFoundation.h>
 #import <AudioToolbox/AudioToolbox.h>
 #import <Cocoa/Cocoa.h>

@@ -1,5 +1,5 @@
 // Tests multicanal : placement sur les haut-parleurs (VBAP), mode BED, salle.  Compilation :
-//   g++ -O2 -std=c++17 -Wall -Wextra -I../Source test_bed.cpp -o test_bed && ./test_bed
+//   g++ -O2 -std=c++17 -Wall -Wextra -I../core test_bed.cpp -o test_bed && ./test_bed
 #include "BedMotion.h"
 #include <cstdio>
 #include <random>

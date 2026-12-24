@@ -5,8 +5,8 @@ Un bouton relie a rien, ou une plage differente, fait echouer le build."""
 import json, pathlib, re, shutil, subprocess, sys
 
 root = pathlib.Path(__file__).resolve().parent.parent
-ui = (root / "Resources/ui/index.html").read_text(encoding="utf-8")
-src = {p.name: p.read_text(encoding="utf-8") for p in (root / "Source").glob("*.*")}
+ui = (root / "plugins/ui/index.html").read_text(encoding="utf-8")
+src = {p.name: p.read_text(encoding="utf-8") for d in ("core", "plugins") for p in (root / d).glob("*.*")}
 cpp = "\n".join(src.values())
 errors = []
 

@@ -33,7 +33,7 @@ juce_add_binary_data(SawtchHrtfData HEADER_NAME HrtfData.h NAMESPACE HrtfData SO
 set(SAWTCH_JUCE_JS "${juce_SOURCE_DIR}/modules/juce_gui_extra/native/javascript/index.js")
 set(SAWTCH_JUCE_JS_CHECK "${juce_SOURCE_DIR}/modules/juce_gui_extra/native/javascript/check_native_interop.js")
 if(APPLE AND EXISTS "${SAWTCH_JUCE_JS}" AND EXISTS "${SAWTCH_JUCE_JS_CHECK}")
-    juce_add_binary_data(SawtchUiData HEADER_NAME UIData.h NAMESPACE UIData SOURCES Resources/ui/index.html "${SAWTCH_JUCE_JS}" "${SAWTCH_JUCE_JS_CHECK}")
+    juce_add_binary_data(SawtchUiData HEADER_NAME UIData.h NAMESPACE UIData SOURCES plugins/ui/index.html "${SAWTCH_JUCE_JS}" "${SAWTCH_JUCE_JS_CHECK}")
     set(SAWTCH_UI TRUE)
     set(SAWTCH_WEB NEEDS_WEB_BROWSER TRUE)
 else()
@@ -59,26 +59,28 @@ function(sawtch_add_plugin target product code source cats)
         ${SAWTCH_WEB})
 
     target_sources(${target} PRIVATE
-        Source/${source}
-        Source/WebEditor.cpp
-        Source/WebEditor.h
-        Source/ChannelInfo.cpp
-        Source/ChannelInfo.h
-        Source/PluginCommon.h
-        Source/License.h
-        Source/PannerCore.h
-        Source/HrtfTone.h
-        Source/HrtfBank.h
-        Source/StereoCentre.h
-        Source/RoomCore.h
-        Source/SpatialEngine.h
-        Source/HeadphoneEQ.h
-        Source/SharedRegistry.h
-        Source/BedCore.h
-        Source/BedMotion.h
-        Source/SpeakerRoom.h
-        Source/LayoutUtil.h
-        Source/LfeSend.h)
+        plugins/${source}
+        plugins/WebEditor.cpp
+        plugins/WebEditor.h
+        plugins/ChannelInfo.cpp
+        plugins/ChannelInfo.h
+        plugins/PluginCommon.h
+        plugins/License.h
+        plugins/LayoutUtil.h
+        core/PannerCore.h
+        core/HrtfTone.h
+        core/HrtfBank.h
+        core/StereoCentre.h
+        core/RoomCore.h
+        core/SpatialEngine.h
+        core/HeadphoneEQ.h
+        core/SharedRegistry.h
+        core/BedCore.h
+        core/BedMotion.h
+        core/SpeakerRoom.h
+        core/LfeSend.h
+        core/LicensePublicKey.h)
+    target_include_directories(${target} PRIVATE core)
 
     target_compile_definitions(${target} PUBLIC
         JUCE_USE_CURL=0
@@ -122,7 +124,7 @@ target_link_libraries(SawtchRoom8D PRIVATE SawtchHrtfData)
 # ---- SAWTCH ADM RENDERER : outil en ligne de commande, hors-ligne (ADM BWF -> binaural).
 #      Pas dans le build par defaut :  cmake --build build --target sawtch_adm
 add_executable(sawtch_adm EXCLUDE_FROM_ALL tools/adm/sawtch_adm.cpp)
-target_include_directories(sawtch_adm PRIVATE Source)
+target_include_directories(sawtch_adm PRIVATE core core/adm)
 target_compile_features(sawtch_adm PRIVATE cxx_std_17)
 find_package(Threads REQUIRED)
 target_link_libraries(sawtch_adm PRIVATE Threads::Threads)
