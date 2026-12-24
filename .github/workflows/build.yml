@@ -15,7 +15,7 @@ jobs:
         os: [macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # avant de compiler : si un test echoue, aucun plugin n'est livre
       - name: Tests (sound engine, shared memory, headphone EQ, interface links)
@@ -87,7 +87,7 @@ jobs:
           }
           Compress-Archive -Path out/* -DestinationPath SAWTCH-windows.zip
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: SAWTCH-${{ runner.os }}
           path: SAWTCH-*.zip
@@ -118,7 +118,7 @@ jobs:
           Copy-Item Resources/hrtf_sadie_d2_48k.bin, tools/adm/README.md adm/SAWTCH-ADM/
           Compress-Archive -Path adm/SAWTCH-ADM -DestinationPath ADM-renderer-windows.zip
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         continue-on-error: true
         with:
           name: SAWTCH-ADM-${{ runner.os }}
@@ -130,7 +130,7 @@ jobs:
           bash apps/adm/build_app.sh app "0.1.${GITHUB_RUN_NUMBER}"
           cd app && zip -r -y -q ../SAWTCH-ADM-app-mac.zip "SAWTCH ADM.app"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: runner.os == 'macOS'
         with:
           name: SAWTCH-ADM-app
