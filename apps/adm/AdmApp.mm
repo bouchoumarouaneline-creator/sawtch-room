@@ -153,6 +153,17 @@ struct Doc
     ~Doc() { out.close(); }
 };
 
+// ecrit d'abord a cote, puis remplace : un export rate n'abime jamais un fichier existant
+static BOOL replaceWith (NSURL* tmp, NSURL* to)
+{
+    NSFileManager* fm = NSFileManager.defaultManager;
+    const BOOL ok = [fm fileExistsAtPath: to.path] ? [fm replaceItemAtURL: to withItemAtURL: tmp backupItemName: nil options: 0 resultingItemURL: nil error: nil] : [fm moveItemAtURL: tmp toURL: to error: nil];
+    if (! ok) [fm removeItemAtURL: tmp error: nil];
+    return ok;
+}
+static NSURL* tempFor (NSURL* to) { return [to.URLByDeletingLastPathComponent URLByAppendingPathComponent: [NSString stringWithFormat: @".sawtch-%@.tmp", NSUUID.UUID.UUIDString]]; }
+static NSURL* lastFile = nil;
+
 // du thread OSC vers le moteur du moment
 struct LiveLink { std::mutex m; std::weak_ptr<live::Session> snd; };
 
@@ -394,6 +405,51 @@ struct LiveLink { std::mutex m; std::weak_ptr<live::Session> snd; };
     [self js: @"live" data: @{ @"on": @YES, @"port": @(port) }];
     [self startSound];
 }
+// ---- Setup : demarre le direct et choisit les enceintes que la carte nomme ; un choix deja fait n'est jamais change
+- (NSURL*) template_ { return [sawtchDir() URLByAppendingPathComponent: @"nuendo-template.npr"]; }
+- (void) sendSetup
+{
+    [self js: @"setup" data: @{ @"auto": @([NSUserDefaults.standardUserDefaults boolForKey: @"autoLive"]), @"tpl": @([NSFileManager.defaultManager fileExistsAtPath: self.template_.path]) }];
+}
+- (void) runSetup
+{
+    const AudioObjectID d = self.outDevice;
+    if (d && ! live::loops (d) && ! [self outSetup: d][@"fmt"])
+        if (const adm::Layout* l = live::suggest (live::outputNames (d)))
+        {
+            [self setOut: @"fmt" to: @(l->id)];
+            if (volume > 0.1f) { volume = 0.1f; [NSUserDefaults.standardUserDefaults setObject: @(volume) forKey: @"volume"]; if (doc && doc->player) doc->player->setVolume (volume); [self js: @"quiet" data: @(volume)]; }   // du casque aux enceintes : jamais fort d'un coup
+            if (net) { [self startSound]; [self sendOuts]; }
+        }
+    if (! net) [self startLive: self.oscPort];
+    [self sendSetup];
+}
+- (void) pickTemplate: (void (^) (void)) go
+{
+    NSOpenPanel* p = [NSOpenPanel openPanel]; p.message = @"Nuendo project (.npr)";
+    [p beginSheetModalForWindow: win completionHandler: ^(NSModalResponse r) {
+        if (r != NSModalResponseOK) return;
+        if (! [p.URL.pathExtension.lowercaseString isEqualToString: @"npr"]) { [self error: @"tplBad"]; return; }
+        [NSFileManager.defaultManager createDirectoryAtURL: sawtchDir() withIntermediateDirectories: YES attributes: nil error: nil];
+        NSURL* tmp = tempFor (self.template_);
+        if (! [NSFileManager.defaultManager copyItemAtURL: p.URL toURL: tmp error: nil] || ! replaceWith (tmp, self.template_)) { [self error: @"write"]; return; }
+        [self sendSetup]; if (go) dispatch_async (dispatch_get_main_queue(), go);
+    }];
+}
+// une nouvelle session : un dossier a son nom, avec une copie du modele ; rien d'existant n'est remplace
+- (void) newSession
+{
+    if (! [NSFileManager.defaultManager fileExistsAtPath: self.template_.path]) { [self pickTemplate: ^{ [self newSession]; }]; return; }
+    NSSavePanel* p = [NSSavePanel savePanel]; p.nameFieldStringValue = @"SAWTCH ATMOS";
+    [p beginSheetModalForWindow: win completionHandler: ^(NSModalResponse r) { if (r == NSModalResponseOK) [self newSessionAt: p.URL]; }];
+}
+- (void) newSessionAt: (NSURL*) dir
+{
+    NSFileManager* fm = NSFileManager.defaultManager; NSURL* to = [dir URLByAppendingPathComponent: [dir.lastPathComponent stringByAppendingString: @".npr"]];
+    if ([fm fileExistsAtPath: dir.path]) { [self error: @"tplHas"]; return; }
+    if (! [fm createDirectoryAtURL: dir withIntermediateDirectories: NO attributes: nil error: nil] || ! [fm copyItemAtURL: self.template_ toURL: to error: nil]) { [self error: @"write"]; return; }
+    lastFile = to; [self js: @"made" data: to.lastPathComponent];
+}
 - (void) endLive
 {
     if (! net && ! awake) return;
@@ -540,7 +596,7 @@ struct LiveLink { std::mutex m; std::weak_ptr<live::Session> snd; };
     }
     if (liveTick % 15 == 0)   // deux fois par seconde : ce qui arrive, compris ou non
     {
-        [self js: @"livest" data: @{ @"rate": @((double) (st.positions - liveLast) * 2), @"pos": @(st.positions), @"packets": @(st.packets), @"other": @(st.other), @"last": [NSString stringWithUTF8String: st.last.c_str()] ?: @"", @"snd": sndState ?: @"off" }];
+        [self js: @"livest" data: @{ @"rate": @((double) (st.positions - liveLast) * 2), @"pos": @(st.positions), @"packets": @(st.packets), @"other": @(st.other), @"last": [NSString stringWithUTF8String: st.last.c_str()] ?: @"", @"snd": sndState ?: @"off", @"heard": @(std::count (heard.begin(), heard.end(), true)) }];
         liveLast = st.positions;
     }
     if (liveTick++ % 60 == 0)   // liste des sorties, envoyee seulement si elle change
@@ -626,15 +682,6 @@ struct LiveLink { std::mutex m; std::weak_ptr<live::Session> snd; };
     NSSavePanel* p = [NSSavePanel savePanel]; p.nameFieldStringValue = name; p.directoryURL = dir;
     [p beginSheetModalForWindow: win completionHandler: ^(NSModalResponse r) { if (r == NSModalResponseOK) go (p.URL); }];
 }
-// ecrit d'abord a cote, puis remplace : un export rate n'abime jamais un fichier existant
-static BOOL replaceWith (NSURL* tmp, NSURL* to)
-{
-    NSFileManager* fm = NSFileManager.defaultManager;
-    const BOOL ok = [fm fileExistsAtPath: to.path] ? [fm replaceItemAtURL: to withItemAtURL: tmp backupItemName: nil options: 0 resultingItemURL: nil error: nil] : [fm moveItemAtURL: tmp toURL: to error: nil];
-    if (! ok) [fm removeItemAtURL: tmp error: nil];
-    return ok;
-}
-static NSURL* tempFor (NSURL* to) { return [to.URLByDeletingLastPathComponent URLByAppendingPathComponent: [NSString stringWithFormat: @".sawtch-%@.tmp", NSUUID.UUID.UUIDString]]; }
 - (BOOL) licensed { if (installedLicence()) return YES; [self error: @"licence"]; return NO; }
 
 - (void) exportAs: (NSString*) fmt
@@ -700,7 +747,6 @@ static NSURL* tempFor (NSURL* to) { return [to.URLByDeletingLastPathComponent UR
     [self js: @"done" data: @{ @"k": k, @"file": to.lastPathComponent, @"err": err ?: @"", @"gain": @(g), @"fmt": lastFmt ?: @"" }];
     if (! err) lastFile = to;
 }
-NSURL* lastFile = nil;
 
 - (void) convertStereo: (double) surround
 {
@@ -740,15 +786,20 @@ NSURL* lastFile = nil;
     {
         ready = YES; tcSent = nil;
         [self js: @"init" data: @{ @"lang": self.lang, @"ver": [NSBundle.mainBundle objectForInfoDictionaryKey: @"CFBundleShortVersionString"] ?: @"", @"lic": installedLicence() ?: @"", @"vol": @(volume), @"tone": @(tone), @"port": @(self.oscPort) }];
-        [self sendHeadphones];
+        [self sendHeadphones]; [self sendSetup];
         if (net) { liveIds.clear(); livePos = 0; outSent = nil; [self js: @"live" data: @{ @"on": @YES, @"port": @(self.oscPort) }]; } else [self sendDoc];
         if (pending) { NSURL* f = pending; pending = nil; [self openURL: f]; }
+        else if (! net && ! doc && [NSUserDefaults.standardUserDefaults boolForKey: @"autoLive"]) [self startLive: self.oscPort];
 #ifdef SAWTCH_DEV
         [self devRun];
 #endif
     }
     else if ([c isEqualToString: @"open"]) [self openPanel];
     else if ([c isEqualToString: @"live"]) { if (num > 0.5) [self startLive: (int) std::min (num, 100000.0)]; else [self stopLive]; }
+    else if ([c isEqualToString: @"setup"]) [self runSetup];
+    else if ([c isEqualToString: @"auto"]) { [NSUserDefaults.standardUserDefaults setBool: num > 0.5 forKey: @"autoLive"]; [self sendSetup]; }
+    else if ([c isEqualToString: @"session"]) [self newSession];
+    else if ([c isEqualToString: @"template"]) [self pickTemplate: nil];
     else if ([c isEqualToString: @"play"] && p)
     {
         if (doc->chase->active()) return;   // le timecode commande
@@ -848,6 +899,7 @@ NSURL* lastFile = nil;
     }
     else if ([c isEqualToString: @"shot"]) [web takeSnapshotWithConfiguration: nil completionHandler: ^(NSImage* im, NSError*) {
         NSBitmapImageRep* b = [NSBitmapImageRep imageRepWithData: im.TIFFRepresentation]; [[b representationUsingType: NSBitmapImageFileTypePNG properties: @{}] writeToFile: a atomically: YES]; next (0.05); }];
+    else if ([c isEqualToString: @"newsession"]) { [self newSessionAt: [NSURL fileURLWithPath: a]]; next (0.3); }
     else if ([c isEqualToString: @"quit"]) [NSApp terminate: nil];
     else next (0);
 }
