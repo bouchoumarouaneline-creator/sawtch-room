@@ -1,12 +1,16 @@
 // SAWTCH ADM - application macOS : ouvre un ADM BWF, l'ecoute au casque, montre les objets, exporte en binaural.
 // Cocoa + WKWebView + CoreAudio, sans JUCE. Le moteur est dans Source/Adm*.h, l'interface dans apps/adm/adm.html.
+#import <AVFoundation/AVFoundation.h>
 #import <AudioToolbox/AudioToolbox.h>
 #import <Cocoa/Cocoa.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <Security/Security.h>
 #import <WebKit/WebKit.h>
 
+#include "AdmOsc.h"
 #include "AdmPlayer.h"
+#include "LiveAudio.h"
+#include "MidiTimecode.h"
 #include "LicensePublicKey.h"
 #include "StereoToAdm.h"
 
@@ -73,7 +77,7 @@ class Output
 {
 public:
     ~Output() { close(); }
-    bool open (adm::Player* p, double rate)
+    bool open (adm::Chaser* p, double rate)
     {
         close();
         AudioComponentDescription d { kAudioUnitType_Output, kAudioUnitSubType_DefaultOutput, kAudioUnitManufacturer_Apple, 0, 0 };
@@ -93,9 +97,9 @@ public:
     void close() { stop(); if (unit) { AudioUnitUninitialize (unit); AudioComponentInstanceDispose (unit); unit = nullptr; } }
 
 private:
-    static OSStatus render (void* p, AudioUnitRenderActionFlags*, const AudioTimeStamp*, UInt32, UInt32 n, AudioBufferList* b)
+    static OSStatus render (void* p, AudioUnitRenderActionFlags*, const AudioTimeStamp* t, UInt32, UInt32 n, AudioBufferList* b)
     {
-        ((adm::Player*) p)->pull ((float*) b->mBuffers[0].mData, (float*) b->mBuffers[b->mNumberBuffers > 1 ? 1 : 0].mData, (int) n);
+        ((adm::Chaser*) p)->render ((float*) b->mBuffers[0].mData, (float*) b->mBuffers[b->mNumberBuffers > 1 ? 1 : 0].mData, (int) n, live::seconds (t->mFlags & kAudioTimeStampHostTimeValid ? t->mHostTime : AudioGetCurrentHostTime()));
         return noErr;
     }
     AudioUnit unit = nullptr; bool on = false;
@@ -143,9 +147,14 @@ struct Doc
     adm::File file;
     HrtfSet hrtf, natural;   // d'origine, et timbre naturel
     std::unique_ptr<adm::Player> player;
+    std::unique_ptr<adm::Chaser> chase;   // suit le timecode de Nuendo
+    bool startSet = false;   // debut choisi a la main
     Output out;   // detruit en premier : le son s'arrete avant le lecteur
     ~Doc() { out.close(); }
 };
+
+// du thread OSC vers le moteur du moment
+struct LiveLink { std::mutex m; std::weak_ptr<live::Session> snd; };
 
 @class AppDelegate;
 @interface DropWeb : WKWebView
@@ -186,7 +195,10 @@ struct Doc
     std::shared_ptr<Doc> doc;
     std::vector<float> gains; float volume;
     HrtfSet base, baseNat; BOOL tone; EqPreset eq; BOOL eqOn;
-    std::shared_ptr<std::atomic<bool>> cancel; BOOL busy; int idle, openId;
+    std::shared_ptr<std::atomic<bool>> cancel; BOOL busy; int idle, openId; NSString* lastFmt;
+    std::unique_ptr<osc::Receiver> net; id<NSObject> awake; int liveTick; std::vector<int> liveIds; std::uint64_t livePos, liveLast; NSString* liveNames;   // positions en direct (ADM-OSC)
+    adm::MtcReader mtc; live::TimecodePort midi; BOOL follow; unsigned tcRates; NSDictionary* tcSent; id<NSObject> tcAwake;   // timecode de Nuendo (MTC)
+    std::shared_ptr<LiveLink> places; std::shared_ptr<live::Session> snd; NSString* sndState; NSDictionary* outSent; int sndId; std::array<bool, adm::kLiveChannels> heard;   // son en direct (cable SAWTCH 128)
 }
 
 - (void) js: (NSString*) type data: (id) data
@@ -201,12 +213,18 @@ struct Doc
 - (void) applicationDidFinishLaunching: (NSNotification*) n
 {
     (void) n;
-    volume = 1.0f;
+    // volume garde d'une fois a l'autre : c'est lui qui regle les enceintes
+    id keptVolume = [NSUserDefaults.standardUserDefaults objectForKey: @"volume"];
+    volume = [keptVolume isKindOfClass: NSNumber.class] && std::isfinite ([keptVolume floatValue]) ? std::max (0.0f, std::min (2.0f, [keptVolume floatValue])) : 1.0f;
     NSData* h = [NSData dataWithContentsOfURL: [NSBundle.mainBundle URLForResource: @"hrtf_sadie_d2_48k" withExtension: @"bin"]];
     if (! h || ! base.loadFromMemory (h.bytes, h.length)) { NSAlert* a = [NSAlert new]; a.messageText = @"SAWTCH ADM is damaged. Please install it again."; [a runModal]; [NSApp terminate: nil]; return; }
 
     baseNat = HrtfTone::neutral (base, 1.0f);
     tone = [NSUserDefaults.standardUserDefaults objectForKey: @"tone"] ? [NSUserDefaults.standardUserDefaults boolForKey: @"tone"] : YES;
+
+    follow = [NSUserDefaults.standardUserDefaults objectForKey: @"tcFollow"] ? [NSUserDefaults.standardUserDefaults boolForKey: @"tcFollow"] : YES;
+    if (NSNumber* k = [NSUserDefaults.standardUserDefaults objectForKey: @"tcRates"]; [k isKindOfClass: NSNumber.class]) mtc.setMemory (k.unsignedIntValue);
+    midi.open (&mtc);
 
     NSMenu* bar = [NSMenu new];
     NSMenu* (^add) (NSString*) = ^(NSString* t) { NSMenuItem* i = [bar addItemWithTitle: t action: nil keyEquivalent: @""]; NSMenu* m = [[NSMenu alloc] initWithTitle: t]; i.submenu = m; return m; };
@@ -239,7 +257,7 @@ struct Doc
     [NSRunLoop.mainRunLoop addTimer: timer forMode: NSRunLoopCommonModes];
 }
 - (BOOL) applicationShouldTerminateAfterLastWindowClosed: (NSApplication*) a { (void) a; return YES; }
-- (void) applicationWillTerminate: (NSNotification*) n { (void) n; [timer invalidate]; if (cancel) cancel->store (true); doc.reset(); }
+- (void) applicationWillTerminate: (NSNotification*) n { (void) n; [timer invalidate]; [self stopSound]; net.reset(); if (cancel) cancel->store (true); doc.reset(); midi.close(); }
 - (void) application: (NSApplication*) a openURLs: (NSArray<NSURL*>*) urls { (void) a; if (urls.firstObject) [self openURL: urls.firstObject]; }
 // la page ne quitte jamais l'application
 - (void) webView: (WKWebView*) w decidePolicyForNavigationAction: (WKNavigationAction*) a decisionHandler: (void (^) (WKNavigationActionPolicy)) h
@@ -284,7 +302,7 @@ struct Doc
         }
         dispatch_async (dispatch_get_main_queue(), ^{
             if (mine != self->openId) return;
-            if (st) { self->stereo = url; if (self->doc && self->doc->player) self->doc->player->setPlaying (false); [self js: @"stereo" data: url.lastPathComponent]; }
+            if (st) { if (self->net) [self stopLive]; self->stereo = url; if (self->doc && self->doc->player) self->doc->player->setPlaying (false); [self js: @"stereo" data: url.lastPathComponent]; }
             else if (err) [self error: err];
             else [self install: d];
         });
@@ -292,11 +310,44 @@ struct Doc
 }
 - (void) install: (std::shared_ptr<Doc>) d
 {
+    [self endLive];
+    if (doc) { if (doc->chase) doc->chase->setOn (false); doc->out.stop(); }   // un export peut encore tenir l'ancien
     doc = d; stereo = nil; gains.assign (d->file.items.size(), 1.0f);
     d->player->setHrtf (tone ? &d->natural : &d->hrtf); d->player->setVolume (volume); [self applyEq];
-    if (! d->out.open (d->player.get(), d->file.w.rate)) [self error: @"device"];
+    d->chase = std::make_unique<adm::Chaser> (*d->player, mtc, (double) d->file.w.rate); [self followNow]; [self applyStart];
+    if (! d->out.open (d->chase.get(), d->file.w.rate)) [self error: @"device"];
     win.title = [@"SAWTCH ADM — " stringByAppendingString: d->url.lastPathComponent]; win.representedURL = d->url;
     [self sendDoc];
+}
+// ---- timecode : le fichier suit la session de Nuendo ; en direct, il est seulement affiche (le son est deja celui de Nuendo)
+- (void) followNow
+{
+    if (doc && doc->chase) doc->chase->setOn (follow && ! net);
+    const bool want = follow && doc && ! net;   // Nuendo est devant : macOS ne doit pas nous endormir
+    if (want && ! tcAwake) tcAwake = [NSProcessInfo.processInfo beginActivityWithOptions: NSActivityUserInitiatedAllowingIdleSystemSleep reason: @"Timecode"];
+    else if (! want && tcAwake) { [NSProcessInfo.processInfo endActivity: tcAwake]; tcAwake = nil; }
+}
+// debut du fichier : celui choisi ici, sinon celui ecrit dans le fichier (bext), sinon le dernier choisi
+- (void) applyStart
+{
+    if (! doc || ! doc->chase) return;
+    if (! doc->startSet && doc->file.w.timeRef > 0) { doc->chase->setStartSeconds ((double) doc->file.w.timeRef / doc->file.w.rate); return; }
+    adm::Timecode t; NSString* s = [NSUserDefaults.standardUserDefaults stringForKey: @"tcStart"];
+    if (s && adm::Timecode::parse (s.UTF8String, t)) doc->chase->setStart (t); else doc->chase->setStart ({});
+}
+- (NSString*) startText: (const adm::MtcReader::State&) s
+{
+    if (doc && ! doc->startSet && doc->file.w.timeRef > 0) return @(adm::Timecode::from (std::lround ((double) doc->file.w.timeRef / doc->file.w.rate * s.fps()), s.code).text().c_str());
+    return [NSUserDefaults.standardUserDefaults stringForKey: @"tcStart"] ?: @"00:00:00:00";
+}
+- (void) tickTimecode
+{
+    const auto s = mtc.at (live::seconds (AudioGetCurrentHostTime()));
+    if (const unsigned k = mtc.memory(); s.seen && k != tcRates) { tcRates = k; [NSUserDefaults.standardUserDefaults setInteger: (NSInteger) k forKey: @"tcRates"]; }
+    NSDictionary* d = @{ @"seen": @(s.seen), @"run": @(s.run), @"t": s.seen ? @(adm::Timecode::from ((long) std::floor (s.frames + 0.01), s.code).text (s.code).c_str()) : @"", @"fps": @(adm::Timecode::name (s.code, s.pull)),
+                         @"on": @(follow), @"start": [self startText: s], @"busy": @(doc && ! net && doc->chase && doc->chase->active()) };
+    if (! [d isEqual: tcSent]) { tcSent = d; [self js: @"tc" data: d]; }
+    if (doc && ! net && follow && s.run) { idle = 0; doc->out.start(); }
 }
 - (void) sendDoc
 {
@@ -326,11 +377,184 @@ struct Doc
     auto q = [] (float v) { return @(std::isfinite (v) ? std::round (std::max (-1.0f, std::min (1.0f, v)) * 1000) / 1000.0 : 0.0); };
     return @[ q (x), q (y), q (z) ];
 }
+// --------------------------------------------------------------------------- en direct : positions par ADM-OSC, son par le cable SAWTCH 128
+- (void) startLive: (int) port
+{
+    if (port < 1024 || port > 65535) { [self error: @"port"]; return; }
+    if (doc && doc->player) doc->player->setPlaying (false);
+    auto r = std::make_unique<osc::Receiver>();
+    [self stopSound]; net.reset();   // libere l'ancien port avant d'ouvrir le nouveau
+    places = std::make_shared<LiveLink>(); auto link = places;
+    r->state.moved = [link] (int n, const osc::Object& o) { const std::lock_guard<std::mutex> g (link->m); if (auto e = link->snd.lock()) e->engine->setPlace (n - 1, o.x, o.y, o.z); };
+    if (! r->start (port)) { [self stopLive]; [self error: @"port"]; return; }
+    net = std::move (r); [self followNow]; liveTick = 0; heard.fill (false); outSent = nil; livePos = liveLast = 0; liveIds.clear(); liveNames = nil;
+    [NSUserDefaults.standardUserDefaults setInteger: port forKey: @"oscPort"];
+    if (! awake) awake = [NSProcessInfo.processInfo beginActivityWithOptions: NSActivityUserInitiatedAllowingIdleSystemSleep reason: @"Live positions"];   // Nuendo est devant : macOS ne doit pas nous endormir
+    win.title = @"SAWTCH ADM — Live"; win.representedURL = nil;
+    [self js: @"live" data: @{ @"on": @YES, @"port": @(port) }];
+    [self startSound];
+}
+- (void) endLive
+{
+    if (! net && ! awake) return;
+    [self stopSound]; net.reset();
+    if (awake) { [NSProcessInfo.processInfo endActivity: awake]; awake = nil; }
+    [self followNow];
+    [self js: @"live" data: @{ @"on": @NO, @"port": @(self.oscPort) }];
+}
+- (void) stopLive
+{
+    [self endLive];
+    win.title = doc ? [@"SAWTCH ADM — " stringByAppendingString: doc->url.lastPathComponent] : @"SAWTCH ADM"; win.representedURL = doc ? doc->url : nil;
+    if (doc) { for (size_t i = 0; i < gains.size(); ++i) { gains[i] = 1.0f; doc->player->setGain (i, 1.0f); } [self sendDoc]; }   // la page repart sans muet ni solo : le son aussi
+}
+// ---- le son : SAWTCH 128 -> binaural -> casque
+- (void) stopSound { ++sndId; if (places) { const std::lock_guard<std::mutex> g (places->m); places->snd.reset(); } snd.reset(); sndState = @"off"; }
+- (NSString*) outChoice { NSString* u = [NSUserDefaults.standardUserDefaults stringForKey: @"liveOut"] ?: @""; return u.length && live::device (u) ? u : @""; }   // "" : la sortie du Mac
+// format et sorties des enceintes : gardes pour chaque carte son ; sans choix, binaural
+- (NSDictionary*) outSetup: (AudioObjectID) d { id a = [NSUserDefaults.standardUserDefaults dictionaryForKey: @"liveSpeakers"][live::uid (d)]; return [a isKindOfClass: NSDictionary.class] ? a : @{}; }
+- (void) setOut: (NSString*) k to: (id) v
+{
+    NSString* u = live::uid (self.outDevice); if (! u.length) return;
+    NSMutableDictionary* all = [[NSUserDefaults.standardUserDefaults dictionaryForKey: @"liveSpeakers"] mutableCopy] ?: [NSMutableDictionary dictionary], *me = [[self outSetup: self.outDevice] mutableCopy];
+    me[k] = v; all[u] = me; [NSUserDefaults.standardUserDefaults setObject: all forKey: @"liveSpeakers"];
+}
+- (const adm::Layout*) outLayout: (AudioObjectID) d
+{
+    id f = [self outSetup: d][@"fmt"]; const adm::Layout* l = [f isKindOfClass: NSString.class] ? adm::layoutFor ([f UTF8String]) : nullptr;
+    return l && l->channels <= live::channels (d, kAudioObjectPropertyScopeOutput) ? l : nullptr;
+}
+- (std::vector<int>) outRoute: (AudioObjectID) d for: (const adm::Layout&) l
+{
+    NSArray* names = live::outputNames (d); auto r = live::route (l, names); id m = [self outSetup: d][@"map"];
+    if ([m isKindOfClass: NSDictionary.class]) for (int c = 0; c < l.channels; ++c) { id n = m[@(l.names[c])]; if ([n isKindOfClass: NSNumber.class] && [n intValue] >= 0 && [n intValue] <= (int) names.count) r[(size_t) c] = [n intValue]; }
+    return r;
+}
+// reglage (dB) garde par sortie de la carte : une enceinte garde le sien, meme si le format change
+- (float) outTrim: (AudioObjectID) d output: (int) k
+{
+    id t = [self outSetup: d][@"trim"]; id x = [t isKindOfClass: NSDictionary.class] ? t[[@(k) stringValue]] : nil;
+    const float v = [x isKindOfClass: NSNumber.class] ? [x floatValue] : 0.0f;
+    return k > 0 && std::isfinite (v) ? std::max (adm::LiveEngine::kTrimMin, std::min (adm::LiveEngine::kTrimMax, v)) : 0.0f;
+}
+- (void) applyOut: (live::Session&) s layout: (const adm::Layout&) l
+{
+    const auto r = [self outRoute: s.out for: l]; s.speaker.setRoute (r);
+    for (int c = 0; c < l.channels; ++c) s.engine->setTrim (c, [self outTrim: s.out output: r[(size_t) c]]);
+}
+- (void) sendOuts
+{
+    const AudioObjectID d = self.outDevice; const adm::Layout* l = [self outLayout: d]; NSMutableDictionary* maps = [NSMutableDictionary dictionary];
+    for (NSString* f in @[ @"stereo", @"5.1", @"7.1", @"7.1.2", @"7.1.4" ])
+    {
+        const auto& y = *adm::layoutFor (f.UTF8String); const auto r = [self outRoute: d for: y]; NSMutableArray* a = [NSMutableArray array];
+        for (int c = 0; c < y.channels; ++c) [a addObject: @{ @"n": @(y.names[c]), @"o": @(r[(size_t) c]), @"g": @([self outTrim: d output: r[(size_t) c]]) }];
+        maps[f] = a;
+    }
+    NSDictionary* o = @{ @"list": live::outputs(), @"cur": self.outChoice, @"names": live::outputNames (d), @"fmt": l ? @(l->id) : @"binaural", @"maps": maps };
+    if (! [o isEqual: outSent]) { outSent = o; [self js: @"outs" data: o]; }
+}
+- (AudioObjectID) outDevice { NSString* u = self.outChoice; return u.length ? live::device (u) : live::systemOutput(); }
+- (void) startSound
+{
+    [self stopSound];
+    if (! net) return;
+    const AudioObjectID in = live::device (live::kCable), out = self.outDevice;
+    if (! in) { sndState = @"cable"; return; }
+    if (! out) { sndState = @"device"; return; }
+    if (live::loops (out)) { sndState = @"loop"; return; }
+    const AVAuthorizationStatus a = [AVCaptureDevice authorizationStatusForMediaType: AVMediaTypeAudio];
+    const int mine = sndId;
+    if (a == AVAuthorizationStatusNotDetermined)
+    {
+        sndState = @"ask";
+        [AVCaptureDevice requestAccessForMediaType: AVMediaTypeAudio completionHandler: ^(BOOL ok) { (void) ok; dispatch_async (dispatch_get_main_queue(), ^{ if (mine == self->sndId && self->net) [self startSound]; }); }];
+        return;
+    }
+    if (a != AVAuthorizationStatusAuthorized) { sndState = @"mic"; return; }
+    const HrtfSet *b = &base, *bn = &baseNat; const BOOL nat = tone; const double fs = live::rate (in);
+    if (fs < 8000) { sndState = @"device"; return; }
+    sndState = @"wait"; const adm::Layout* lay = [self outLayout: out];
+    dispatch_async (dispatch_get_global_queue (QOS_CLASS_USER_INITIATED, 0), ^{
+        auto s = std::make_shared<live::Session>(); s->in = in; s->out = out; s->fs = fs;
+        s->hrtf = b->resampledTo (fs); s->natural = HrtfTone::atRate (*bn, fs); s->natural.pair = StereoCentre::table (s->natural);
+        s->engine = std::make_unique<adm::LiveEngine> (fs, nat ? &s->natural : &s->hrtf, true, lay);
+        dispatch_async (dispatch_get_main_queue(), ^{
+            if (mine != self->sndId || ! self->net) return;
+            if (nat != self->tone) s->engine->setHrtf (self->tone ? &s->natural : &s->hrtf);
+            s->engine->setVolume (self->volume); self->snd = s; [self applyEq];
+            { const std::lock_guard<std::mutex> g (self->places->m); self->places->snd = s; }
+            for (auto& [n, o] : self->net->state.objects()) s->engine->setPlace (n - 1, o.x, o.y, o.z);
+            self->livePos = 0; self->liveIds.clear();   // la page renvoie ses muets avec la nouvelle liste
+            if (lay) [self applyOut: *s layout: *lay];
+            const bool ok = s->cable.open (s->in, s->engine.get()) && s->speaker.open (s->out, s->engine.get());
+            if (! ok) { [self stopSound]; self->sndState = @"device"; return; }
+            self->sndState = @"on";
+        });
+    });
+}
+// deux fois par seconde : cable, sortie ou frequence changes
+- (void) watchSound
+{
+    if ([sndState isEqualToString: @"wait"] || [sndState isEqualToString: @"ask"]) return;
+    if (snd)
+    {
+        const AudioObjectID in = live::device (live::kCable), out = self.outDevice;
+        if (in != snd->in || out != snd->out || std::fabs (live::rate (in) - snd->fs) > 1
+            || snd->speaker.wide != std::min (live::channels (out, kAudioObjectPropertyScopeOutput), live::kMaxOutputs)) /* une carte ajoutee ou enlevee : ses sorties changent */ [self startSound]; else snd->engine->refresh();
+    }
+    else if (liveTick % 60 == 0) [self startSound];
+}
+- (int) oscPort { const NSInteger p = [NSUserDefaults.standardUserDefaults integerForKey: @"oscPort"]; return p >= 1024 && p <= 65535 ? (int) p : 4001; }
+- (void) tickLive
+{
+    const auto st = net->state.stats();
+    if (liveTick % 15 == 0) [self watchSound];
+    bool fresh = false;
+    if (snd) for (int c = 0; c < adm::kLiveChannels; ++c) if (! heard[(size_t) c] && snd->engine->level (c) > 1e-4f) heard[(size_t) c] = fresh = true;
+    if (st.positions != livePos || fresh || (snd && ! liveIds.empty()))
+    {
+        livePos = st.positions;
+        const auto obj = net->state.objects();
+        std::vector<int> ids; NSMutableArray *items = [NSMutableArray array], *ps = [NSMutableArray array], *lv = [NSMutableArray array]; NSMutableString* names = [NSMutableString string];
+        auto q = [] (float v) { return @(std::round (v * 1000) / 1000.0); };
+        const bool any = std::find (heard.begin(), heard.end(), true) != heard.end() || ! obj.empty();
+        for (int c = 0; any && c < osc::State::kMaxObject; ++c)   // le bed, puis les objets dont une position ou du son est arrive
+        {
+            const auto it = obj.find (c + 1); const bool has = it != obj.end(), bed = ! has && c < adm::kLiveBed;
+            if (! has && ! (snd && (bed || (c < adm::kLiveChannels && heard[(size_t) c])))) continue;
+            const osc::Object o = has ? it->second : osc::Object();
+            NSString* nm = o.name.empty() ? nil : [NSString stringWithUTF8String: o.name.c_str()];
+            NSArray* p = bed ? @[ q (adm::liveBed (c).x), q (adm::liveBed (c).y), q (adm::liveBed (c).z) ] : @[ q (o.x), q (o.y), q (o.z) ];
+            ids.push_back (bed ? -1 - c : c); [names appendFormat: @"%@\n", nm ?: @""]; [ps addObject: p];
+            [lv addObject: snd && c < adm::kLiveChannels ? @(std::round (std::min (4.0f, snd->engine->level (c)) * 10000) / 10000.0) : @0];
+            if (bed) [items addObject: @{ @"n": @(adm::liveBed (c).name), @"g": @"Bed 7.1.2", @"id": @"bed", @"o": @NO, @"l": @(c == 3), @"p": p }];
+            else [items addObject: @{ @"n": nm ?: [NSString stringWithFormat: @"Object %d", c + 1], @"g": @"", @"id": [NSString stringWithFormat: @"%d", c + 1], @"o": @YES, @"l": @NO, @"p": p }];
+        }
+        if (! ids.empty() && (ids != liveIds || ! [names isEqualToString: liveNames]))
+        {
+            liveIds = ids; liveNames = names;
+            [self js: @"doc" data: @{ @"name": @"Live · Nuendo", @"live": @YES, @"dur": @0, @"rate": @0, @"bits": @0, @"items": items }];
+        }
+        if (! ids.empty()) [self js: @"tick" data: @{ @"t": @0, @"play": @NO, @"p": ps, @"lv": lv, @"m": snd ? @[ @(snd->engine->takePeak (0)), @(snd->engine->takePeak (1)) ] : @[ @0, @0 ], @"b": [self bus] }];
+    }
+    if (liveTick % 15 == 0)   // deux fois par seconde : ce qui arrive, compris ou non
+    {
+        [self js: @"livest" data: @{ @"rate": @((double) (st.positions - liveLast) * 2), @"pos": @(st.positions), @"packets": @(st.packets), @"other": @(st.other), @"last": [NSString stringWithUTF8String: st.last.c_str()] ?: @"", @"snd": sndState ?: @"off" }];
+        liveLast = st.positions;
+    }
+    if (liveTick++ % 60 == 0)   // liste des sorties, envoyee seulement si elle change
+    {
+        [self sendOuts];
+    }
+}
 - (void) tick
 {
+    if (ready) [self tickTimecode];
+    if (ready && net) { [self tickLive]; return; }
     if (! ready || ! doc || ! doc->player) return;
     auto& p = *doc->player;
-    if (p.playing()) idle = 0; else if (++idle == 15) doc->out.stop();   // en pause : la carte son est liberee
+    if (p.playing()) idle = 0; else if (++idle == 15 && ! (follow && mtc.at (0).seen)) doc->out.stop();   // en pause : la carte son est liberee
     if (idle > 30 && ! NSApp.active) return;
     const double t = (double) p.position() / doc->file.w.rate;
     NSMutableArray *ps = [NSMutableArray array], *lv = [NSMutableArray array];
@@ -340,7 +564,18 @@ struct Doc
         [ps addObject: it.isObject ? [self pos: it at: t] : @0];
         [lv addObject: @(p.playing() ? std::round (std::min (4.0f, p.level (i)) * 10000) / 10000.0 : 0.0)];
     }
-    [self js: @"tick" data: @{ @"t": @(t), @"play": @(p.playing()), @"p": ps, @"lv": lv, @"m": @[ @(p.takePeak (0)), @(p.takePeak (1)) ] }];
+    [self js: @"tick" data: @{ @"t": @(t), @"play": @(p.playing()), @"p": ps, @"lv": lv, @"m": @[ @(p.takePeak (0)), @(p.takePeak (1)) ], @"b": [self bus] }];
+}
+// cretes 7.1.2 du mix depuis le dernier appel ; en pause, le rendu d'avance ne compte pas
+- (NSArray*) bus
+{
+    NSMutableArray* a = [NSMutableArray array];
+    for (int c = 0; c < adm::kLiveBed; ++c)
+    {
+        const float v = net ? (snd ? snd->engine->takeBus (c) : 0.0f) : doc->player->takeBus (c);
+        [a addObject: @(net || doc->player->playing() ? std::round (std::min (8.0f, v) * 100000) / 100000.0 : 0.0)];
+    }
+    return a;
 }
 
 // --------------------------------------------------------------------------- casque
@@ -370,7 +605,7 @@ struct Doc
     }
     [self applyEq];
 }
-- (void) applyEq { if (doc && doc->player) doc->player->setEq (eqOn ? makeCoeffs (eq, doc->file.w.rate) : flatCoeffs()); }
+- (void) applyEq { if (snd) snd->engine->setEq (eqOn ? makeCoeffs (eq, snd->fs) : flatCoeffs()); if (doc && doc->player) doc->player->setEq (eqOn ? makeCoeffs (eq, doc->file.w.rate) : flatCoeffs()); }
 - (void) importHp
 {
     NSOpenPanel* p = [NSOpenPanel openPanel]; p.message = @"AutoEq ParametricEQ (.txt)";
@@ -402,13 +637,14 @@ static BOOL replaceWith (NSURL* tmp, NSURL* to)
 static NSURL* tempFor (NSURL* to) { return [to.URLByDeletingLastPathComponent URLByAppendingPathComponent: [NSString stringWithFormat: @".sawtch-%@.tmp", NSUUID.UUID.UUIDString]]; }
 - (BOOL) licensed { if (installedLicence()) return YES; [self error: @"licence"]; return NO; }
 
-- (void) exportBinaural
+- (void) exportAs: (NSString*) fmt
 {
-    if (! doc || busy || ! [self licensed]) return;
-    NSString* n = [doc->url.lastPathComponent.stringByDeletingPathExtension stringByAppendingString: @"_binaural.wav"];
-    [self save: n in: doc->url.URLByDeletingLastPathComponent then: ^(NSURL* to) { [self exportTo: to]; }];
+    if (! [fmt isKindOfClass: NSString.class] || ! ([fmt isEqualToString: @"binaural"] || adm::layoutFor (fmt.UTF8String))) return;
+    if (! doc || net || busy || ! [self licensed]) return;
+    NSString* n = [doc->url.lastPathComponent.stringByDeletingPathExtension stringByAppendingFormat: @"_%@.wav", fmt];
+    [self save: n in: doc->url.URLByDeletingLastPathComponent then: ^(NSURL* to) { [self exportTo: to as: fmt]; }];
 }
-- (void) exportTo: (NSURL*) to
+- (void) exportTo: (NSURL*) to as: (NSString*) fmt
 {
     if (! doc || busy) return;
     if ([to.URLByResolvingSymlinksInPath isEqual: doc->url.URLByResolvingSymlinksInPath]) { [self error: @"same"]; return; }
@@ -416,12 +652,21 @@ static NSURL* tempFor (NSURL* to) { return [to.URLByDeletingLastPathComponent UR
     auto stop = cancel = std::make_shared<std::atomic<bool>> (false);
     [self js: @"job" data: @{ @"k": @"exp", @"p": @0 }];
     dispatch_async (dispatch_get_global_queue (QOS_CLASS_USER_INITIATED, 0), ^{
-        NSString* err = nil; double peak = 0;
-        NSURL* tmp = tempFor (to);
+        NSString* err = nil; double peak = 0, down = 0;
+        NSURL* tmp = tempFor (to); const adm::Layout* lay = adm::layoutFor (fmt.UTF8String);   // aucun : binaural
         @autoreleasepool
         {
             adm::File f; std::vector<float> L, R;
             if (f.open (d->url.fileSystemRepresentation) != adm::File::Result::Ok || f.items.size() != g.size()) err = @"unreadable";
+            else if (lay)
+            {
+                const auto r = adm::mixdown (f, *lay, g, tmp.fileSystemRepresentation, down, [&] (double p) {
+                    dispatch_async (dispatch_get_main_queue(), ^{ if (self->busy) [self js: @"job" data: @{ @"k": @"exp", @"p": @(p) }]; });
+                    return ! stop->load();
+                });
+                if (r != adm::MixResult::Ok) { [NSFileManager.defaultManager removeItemAtURL: tmp error: nil]; err = r == adm::MixResult::Cancelled ? @"cancel" : r == adm::MixResult::Silent ? @"silent" : @"write"; }
+                else if (! replaceWith (tmp, to)) err = @"write";
+            }
             else
             {
                 const int cores = (int) std::thread::hardware_concurrency();
@@ -446,13 +691,13 @@ static NSURL* tempFor (NSURL* to) { return [to.URLByDeletingLastPathComponent UR
                 }
             }
         }
-        dispatch_async (dispatch_get_main_queue(), ^{ [self finish: @"exp" file: to error: err gain: peak > 0 ? -1.0 - 20 * std::log10 (peak) : 0]; });
+        dispatch_async (dispatch_get_main_queue(), ^{ self->lastFmt = fmt; [self finish: @"exp" file: to error: err gain: lay ? down : peak > 0 ? -1.0 - 20 * std::log10 (peak) : 0]; });
     });
 }
 - (void) finish: (NSString*) k file: (NSURL*) to error: (NSString*) err gain: (double) g
 {
     busy = NO; cancel.reset();
-    [self js: @"done" data: @{ @"k": k, @"file": to.lastPathComponent, @"err": err ?: @"", @"gain": @(g) }];
+    [self js: @"done" data: @{ @"k": k, @"file": to.lastPathComponent, @"err": err ?: @"", @"gain": @(g), @"fmt": lastFmt ?: @"" }];
     if (! err) lastFile = to;
 }
 NSURL* lastFile = nil;
@@ -490,31 +735,64 @@ NSURL* lastFile = nil;
     NSString* c = msg.body[0]; id v = [msg.body count] > 1 ? msg.body[1] : nil;
     if (! [c isKindOfClass: NSString.class]) return;
     const double num = [v isKindOfClass: NSNumber.class] && std::isfinite ([v doubleValue]) ? [v doubleValue] : 0;
-    adm::Player* p = doc ? doc->player.get() : nullptr;
+    adm::Player* p = doc && ! net ? doc->player.get() : nullptr;   // en direct, les commandes de lecture ne touchent pas au fichier ouvert avant
     if ([c isEqualToString: @"ready"])
     {
-        ready = YES;
-        [self js: @"init" data: @{ @"lang": self.lang, @"ver": [NSBundle.mainBundle objectForInfoDictionaryKey: @"CFBundleShortVersionString"] ?: @"", @"lic": installedLicence() ?: @"", @"vol": @(volume), @"tone": @(tone) }];
-        [self sendHeadphones]; [self sendDoc];
+        ready = YES; tcSent = nil;
+        [self js: @"init" data: @{ @"lang": self.lang, @"ver": [NSBundle.mainBundle objectForInfoDictionaryKey: @"CFBundleShortVersionString"] ?: @"", @"lic": installedLicence() ?: @"", @"vol": @(volume), @"tone": @(tone), @"port": @(self.oscPort) }];
+        [self sendHeadphones];
+        if (net) { liveIds.clear(); livePos = 0; outSent = nil; [self js: @"live" data: @{ @"on": @YES, @"port": @(self.oscPort) }]; } else [self sendDoc];
         if (pending) { NSURL* f = pending; pending = nil; [self openURL: f]; }
 #ifdef SAWTCH_DEV
         [self devRun];
 #endif
     }
     else if ([c isEqualToString: @"open"]) [self openPanel];
+    else if ([c isEqualToString: @"live"]) { if (num > 0.5) [self startLive: (int) std::min (num, 100000.0)]; else [self stopLive]; }
     else if ([c isEqualToString: @"play"] && p)
     {
+        if (doc->chase->active()) return;   // le timecode commande
         if (num > 0.5 && ! doc->out.start()) { [self error: @"device"]; return; }
         p->setPlaying (num > 0.5); idle = 0;
     }
-    else if ([c isEqualToString: @"seek"] && p) p->seek ((std::uint64_t) (std::max (0.0, num) * doc->file.w.rate));
-    else if ([c isEqualToString: @"vol"]) { volume = (float) std::max (0.0, std::min (2.0, num)); if (p) p->setVolume (volume); }
+    else if ([c isEqualToString: @"seek"] && p && ! doc->chase->active()) p->seek ((std::uint64_t) (std::max (0.0, num) * doc->file.w.rate));
+    else if ([c isEqualToString: @"tcon"]) { follow = num > 0.5; [NSUserDefaults.standardUserDefaults setBool: follow forKey: @"tcFollow"]; [self followNow]; }
+    else if ([c isEqualToString: @"tcst"] && [v isKindOfClass: NSString.class])   // "" : le timecode de maintenant
+    {
+        const auto s = mtc.at (live::seconds (AudioGetCurrentHostTime())); adm::Timecode t;
+        if ([v length] == 0) { if (! s.seen) { [self error: @"tcNo"]; return; } t = adm::Timecode::from (std::lround (s.frames), s.code); }
+        else if ([v length] > 11 || ! adm::Timecode::parse ([v UTF8String], t)) { tcSent = nil; [self error: @"tcBad"]; return; }
+        [NSUserDefaults.standardUserDefaults setObject: @(t.text().c_str()) forKey: @"tcStart"]; if (doc) doc->startSet = true; [self applyStart]; tcSent = nil;
+    }
+    else if ([c isEqualToString: @"vol"]) { volume = (float) std::max (0.0, std::min (2.0, num)); [NSUserDefaults.standardUserDefaults setObject: @(volume) forKey: @"volume"]; if (snd) snd->engine->setVolume (volume); if (doc && doc->player) doc->player->setVolume (volume); }
+    else if ([c isEqualToString: @"out"] && [v isKindOfClass: NSString.class]) { [NSUserDefaults.standardUserDefaults setObject: v forKey: @"liveOut"]; outSent = nil; [self startSound]; [self sendOuts]; }
+    else if ([c isEqualToString: @"ofmt"] && net && [v isKindOfClass: NSString.class] && ([v isEqualToString: @"binaural"] || adm::layoutFor ([v UTF8String]))) { [self setOut: @"fmt" to: v]; [self startSound]; [self sendOuts]; }
+    else if ([c isEqualToString: @"omap"] && net && [v isKindOfClass: NSArray.class] && [v count] == 2 && [v[0] isKindOfClass: NSString.class] && [v[1] isKindOfClass: NSNumber.class])
+    {
+        const adm::Layout* l = [self outLayout: self.outDevice]; if (! l) return;
+        const auto r = [self outRoute: self.outDevice for: *l]; id old = [self outSetup: self.outDevice][@"map"]; NSMutableDictionary* m = [old isKindOfClass: NSDictionary.class] ? [old mutableCopy] : [NSMutableDictionary dictionary]; const int n = [v[1] intValue];
+        for (int k = 0; k < l->channels; ++k) if ([v[0] isEqualToString: @(l->names[k])]) m[v[0]] = @(n); else if (n > 0 && r[(size_t) k] == n) m[@(l->names[k])] = @0;   // une sortie, un seul haut-parleur
+        [self setOut: @"map" to: m]; if (snd && snd->engine->speakers() == l) [self applyOut: *snd layout: *l]; [self sendOuts];
+    }
+    else if ([c isEqualToString: @"otrim"] && net && [v isKindOfClass: NSArray.class] && [v count] == 2 && [v[0] isKindOfClass: NSNumber.class] && [v[1] isKindOfClass: NSNumber.class] && [v[0] intValue] > 0 && std::isfinite ([v[1] doubleValue]))
+    {
+        const adm::Layout* l = [self outLayout: self.outDevice]; if (! l) return;
+        id old = [self outSetup: self.outDevice][@"trim"]; NSMutableDictionary* m = [old isKindOfClass: NSDictionary.class] ? [old mutableCopy] : [NSMutableDictionary dictionary];
+        m[[@([v[0] intValue]) stringValue]] = @(std::max (adm::LiveEngine::kTrimMin, std::min (adm::LiveEngine::kTrimMax, [v[1] floatValue])));
+        [self setOut: @"trim" to: m]; if (snd && snd->engine->speakers() == l) [self applyOut: *snd layout: *l]; [self sendOuts];
+    }
+    else if ([c isEqualToString: @"otest"] && [v isKindOfClass: NSArray.class] && [v count] == 2 && [v[0] isKindOfClass: NSNumber.class] && [v[1] isKindOfClass: NSNumber.class]) { if (snd) { if ([v[0] intValue] < 0) snd->engine->testStop(); else snd->engine->test ([v[0] intValue], [v[1] intValue]); } }
+    else if ([c isEqualToString: @"mic"]) [NSWorkspace.sharedWorkspace openURL: [NSURL URLWithString: @"x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"]];
+    else if ([c isEqualToString: @"gains"] && net && [v isKindOfClass: NSArray.class] && [v count] == liveIds.size())
+    {
+        if (snd) for (size_t i = 0; i < liveIds.size(); ++i) snd->engine->setGain (liveIds[i] < 0 ? -1 - liveIds[i] : liveIds[i], [v[i] isKindOfClass: NSNumber.class] && [v[i] boolValue] ? 1.0f : 0.0f);
+    }
     else if ([c isEqualToString: @"gains"] && p && [v isKindOfClass: NSArray.class] && [v count] == gains.size())
         for (size_t i = 0; i < gains.size(); ++i) { gains[i] = [v[i] isKindOfClass: NSNumber.class] && [v[i] boolValue] ? 1.0f : 0.0f; p->setGain (i, gains[i]); }
     else if ([c isEqualToString: @"hp"] && [v isKindOfClass: NSString.class]) { [NSUserDefaults.standardUserDefaults setObject: v forKey: @"headphones"]; [self loadHp: v]; }
-    else if ([c isEqualToString: @"tone"]) { tone = num > 0.5; [NSUserDefaults.standardUserDefaults setBool: tone forKey: @"tone"]; if (p) p->setHrtf (tone ? &doc->natural : &doc->hrtf); }
+    else if ([c isEqualToString: @"tone"]) { tone = num > 0.5; [NSUserDefaults.standardUserDefaults setBool: tone forKey: @"tone"]; if (snd) snd->engine->setHrtf (tone ? &snd->natural : &snd->hrtf); if (doc && doc->player) doc->player->setHrtf (tone ? &doc->natural : &doc->hrtf); }
     else if ([c isEqualToString: @"hpImport"]) [self importHp];
-    else if ([c isEqualToString: @"export"]) [self exportBinaural];
+    else if ([c isEqualToString: @"export"]) [self exportAs: v];
     else if ([c isEqualToString: @"cancel"]) { if (cancel) cancel->store (true); }
     else if ([c isEqualToString: @"convert"]) [self convertStereo: num];
     else if ([c isEqualToString: @"reveal"]) { if (lastFile) [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs: @[ lastFile ]]; }
@@ -551,10 +829,23 @@ NSURL* lastFile = nil;
     if ([c isEqualToString: @"open"]) { [self openURL: [NSURL fileURLWithPath: a]]; next (0); }
     else if ([c isEqualToString: @"wait"]) next (a.doubleValue);
     else if ([c isEqualToString: @"size"]) { NSArray* w = [a componentsSeparatedByString: @"x"]; [win setContentSize: NSMakeSize ([w[0] doubleValue], [w[1] doubleValue])]; next (0.3); }
-    else if ([c isEqualToString: @"export"]) { [self exportTo: [NSURL fileURLWithPath: a]]; next (0); }
+    else if ([c isEqualToString: @"export"]) { NSRange k = [a rangeOfString: @" "]; [self exportTo: [NSURL fileURLWithPath: [a substringFromIndex: k.location + 1]] as: [a substringToIndex: k.location]]; next (0); }
     else if ([c isEqualToString: @"convert"]) { [self convertTo: [NSURL fileURLWithPath: a] surround: 6]; next (0); }
     else if ([c isEqualToString: @"js"]) [web evaluateJavaScript: a completionHandler: ^(id r, NSError* e) { fprintf (stdout, "js> %s\n", (e ? e.description : [r description] ?: @"nil").UTF8String); fflush (stdout); next (0.05); }];
-    else if ([c isEqualToString: @"stat"]) { fprintf (stdout, "pos %.3f playing %d underruns %d\n", (double) doc->player->position() / doc->file.w.rate, doc->player->playing(), doc->player->underruns()); fflush (stdout); next (0); }
+    else if ([c isEqualToString: @"stat"]) { if (doc->chase) { const auto q = mtc.at (live::seconds (AudioGetCurrentHostTime())); fprintf (stdout, "voulu %.3f ecart %.2f ms ", doc->chase->wanted (q) / doc->file.w.rate, doc->chase->errorMs()); } fprintf (stdout, "pos %.3f playing %d underruns %d\n", (double) doc->player->position() / doc->file.w.rate, doc->player->playing(), doc->player->underruns()); fflush (stdout); next (0); }
+    else if ([c isEqualToString: @"livestat"]) { fprintf (stdout, "son %s", sndState.UTF8String); if (snd) fprintf (stdout, " coupures %d pertes %d retard %.1f ms ecart %.1f ppm bed>objet %u", snd->engine->underruns(), snd->engine->lost(), snd->engine->lagSeconds() * 1e3, snd->engine->drift(), snd->engine->bedAsObject()); fprintf (stdout, "\n"); fflush (stdout); next (0); }
+    else if ([c isEqualToString: @"rec"])   // rec <uid du cable> <secondes> <fichier> : ce qui sort de l'application
+    {
+        NSArray* w = [a componentsSeparatedByString: @" "]; const AudioObjectID d = live::device (w[0]);
+        struct Rec { std::vector<float> x; size_t n = 0; double h = 0; }; static Rec q; q = {}; q.x.resize ((size_t) (48000 * 2 * [w[1] doubleValue]));
+        AudioDeviceIOProcID p = nullptr;
+        AudioDeviceCreateIOProcID (d, [] (AudioObjectID, const AudioTimeStamp*, const AudioBufferList* in, const AudioTimeStamp* t, AudioBufferList* o, const AudioTimeStamp*, void*) -> OSStatus {
+            std::memset (o->mBuffers[0].mData, 0, o->mBuffers[0].mDataByteSize); const size_t k = in->mBuffers[0].mDataByteSize / 4;
+            if (! q.n) q.h = live::seconds (t->mHostTime); if (q.n + k <= q.x.size()) { std::memcpy (&q.x[q.n], in->mBuffers[0].mData, k * 4); q.n += k; } return noErr; }, nullptr, &p);
+        AudioDeviceStart (d, p); NSString* to = w[2];
+        dispatch_after (dispatch_time (DISPATCH_TIME_NOW, (int64_t) ([w[1] doubleValue] * 1e9)), dispatch_get_main_queue(), ^{ AudioDeviceStop (d, p); AudioDeviceDestroyIOProcID (d, p); [[NSData dataWithBytes: q.x.data() length: q.n * 4] writeToFile: to atomically: YES]; fprintf (stdout, "rec %zu t0 %.6f\n", q.n / 2, q.h); fflush (stdout); });
+        next (0);
+    }
     else if ([c isEqualToString: @"shot"]) [web takeSnapshotWithConfiguration: nil completionHandler: ^(NSImage* im, NSError*) {
         NSBitmapImageRep* b = [NSBitmapImageRep imageRepWithData: im.TIFFRepresentation]; [[b representationUsingType: NSBitmapImageFileTypePNG properties: @{}] writeToFile: a atomically: YES]; next (0.05); }];
     else if ([c isEqualToString: @"quit"]) [NSApp terminate: nil];
