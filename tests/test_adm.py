@@ -13,7 +13,7 @@ def check(ok, msg):
     failures += not ok
 
 
-def write_adm(path, kind, hz, amp=0.1):
+def write_adm(path, kind, hz, amp=0.1, swap=()):
     obj = kind == "OBJ"
     code, typ = ("0003", "Objects") if obj else ("0001", "DirectSpeakers")
     label = "Obj" if obj else "RC_" + kind
@@ -22,6 +22,9 @@ def write_adm(path, kind, hz, amp=0.1):
            '%s<cartesian>1</cartesian><position coordinate="X">0</position><position coordinate="Y">1</position>'
            '<position coordinate="Z">0</position></audioBlockFormat></audioChannelFormat></audioFormatExtended>'
            % (code, label, code, typ, code, "" if obj else "<speakerLabel>%s</speakerLabel>" % label)).encode()
+    for old, new in swap:
+        assert old in xml
+        xml = xml.replace(old, new)
     xml += b" " * (len(xml) % 2)
     chna = struct.pack("<HHH", 1, 1, 1) + b"ATU_00000001" + ("AT_%s1001_01AP_%s1001" % (code, code)).encode() + b"\0"
     data = b"".join(struct.pack("<f", amp * math.sin(2 * math.pi * hz * i / FS)) for i in range(FS))
@@ -32,11 +35,11 @@ def write_adm(path, kind, hz, amp=0.1):
         f.write(b"RIFF" + struct.pack("<I", len(body)) + body)
 
 
-def render(kind, hz, *args, amp=0.1):
+def render(kind, hz, *args, amp=0.1, swap=()):
     with tempfile.TemporaryDirectory() as d:
         i, o = os.path.join(d, "i.wav"), os.path.join(d, "o.wav")
-        write_adm(i, kind, hz, amp)
-        subprocess.run([exe, i, o, "--hrtf", hrtf, *args], check=True, stdout=subprocess.DEVNULL)
+        write_adm(i, kind, hz, amp, swap)
+        subprocess.run([exe, i, o, "--hrtf", hrtf, *args], check=True, stdout=subprocess.DEVNULL, timeout=60)
         with open(o, "rb") as f:
             b = f.read()
     p = b.index(b"data") + 8
@@ -58,5 +61,15 @@ check(near(db("C", 8000, "--dry", "--dist", "2.5") - db("C", 8000, "--dry", "--d
 check(near(db("OBJ", 1000), db("OBJ", 1000, "--dry"), 0.001), "aucune salle ajoutee par defaut")
 check(not near(db("OBJ", 1000), db("OBJ", 1000, "--room", "0.35"), 0.05), "--room ajoute la salle")
 check(render("C", 1000, "--dry", amp=0.99)[1] < 0.9, "sans --peak : pas de saturation")
+# fichier abime : l'angle ou le gain est demesure ; le rendu doit finir, et rester audible
+X, Y = b'coordinate="X">0<', b'coordinate="Y">1<'
+for bad in (b"1e30", b"-1e30", b"inf", b"nan"):
+    for name, swap in (("azimut", ((X, b'coordinate="azimuth">' + bad + b"<"), (Y, b'coordinate="elevation">0<'))),
+                       ("gain", ((b"<cartesian>", b'<gain gainUnit="dB">' + bad.replace(b"-", b"") + b"</gain><cartesian>"),))):
+        try:
+            ok = near(db("OBJ", 1000, swap=swap), db("OBJ", 1000), 12)
+        except (subprocess.SubprocessError, ValueError):
+            ok = False
+        check(ok, "%s %s : le rendu finit, niveau normal" % (name, bad.decode()))
 print("\n%s (%d echec(s))" % ("ECHEC" if failures else "TOUS LES TESTS PASSENT", failures))
 sys.exit(1 if failures else 0)
