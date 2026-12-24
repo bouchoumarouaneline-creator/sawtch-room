@@ -2,14 +2,14 @@
 // Meme moteur que SAWTCH PANNER / 8D ROOM (HRTF + salle + correction casque).
 //
 //   ./sawtch_adm in.wav out.wav [--hrtf file.bin] [--room 0.35] [--dist 2.5] [--eq ParametricEQ.txt]
-//                [--peak -1] [--tail 2] [--info]
-#include "AdmCore.h"
+//                [--peak -1] [--tail 2] [--info] [--format binaural|stereo|5.1|7.1|7.1.2|7.1.4]
+#include "AdmSpeakers.h"
 
 using namespace sawtch;
 
 int main (int argc, char** argv)
 {
-    std::string in, out, hrtfPath = "hrtf_sadie_d2_48k.bin", eqPath;
+    std::string in, out, hrtfPath = "hrtf_sadie_d2_48k.bin", eqPath, format = "binaural";
     float peakDb = 1000.0f, roomMix = 0.0f, tone = 1.0f, dist = 2.5f, tailSec = 2.0f; bool info = false;
     // salle a 0 par defaut : le mix ADM contient deja la sienne ; --room pour en ajouter
     for (int i = 1; i < argc; ++i)
@@ -23,6 +23,7 @@ int main (int argc, char** argv)
         else if (a == "--dist" && i + 1 < argc) dist = (float) std::atof (argv[++i]);
         else if (a == "--tail" && i + 1 < argc) tailSec = (float) std::atof (argv[++i]);
         else if (a == "--eq" && i + 1 < argc) eqPath = argv[++i];
+        else if (a == "--format" && i + 1 < argc) format = argv[++i];
         else if (a == "--info") info = true;
         else if (in.empty()) in = a;
         else out = a;
@@ -30,7 +31,8 @@ int main (int argc, char** argv)
     if (in.empty() || (out.empty() && ! info))
     {
         std::printf ("SAWTCH ADM RENDERER\nusage: sawtch_adm in.wav out.wav [--hrtf file.bin] [--room 0.35] [--dist 2.5]\n"
-                     "                  [--tone 1] [--eq ParametricEQ.txt] [--peak -1] [--tail 2] [--info]\n");
+                     "                  [--tone 1] [--eq ParametricEQ.txt] [--peak -1] [--tail 2] [--info]\n"
+                     "                  [--format binaural|stereo|5.1|7.1|7.1.2|7.1.4]\n");
         return 1;
     }
 
@@ -47,6 +49,17 @@ int main (int argc, char** argv)
     for (auto& t : f.items) { if (t.isObject) ++nObj; else if (t.lfe) ++nLfe; else ++nBed; }
     std::printf ("ADM : %d canaux, %u Hz, %d bits, %.2f s | %d objets, %d canaux de bed, %d LFE\n", w.channels, w.rate, w.bits, (double) f.frames / w.rate, nObj, nBed, nLfe);
     if (info) { for (auto& t : f.items) std::printf ("  piste %2d  %-12s %-6s blocs %zu\n", t.index + 1, t.name.c_str(), t.isObject ? "objet" : "bed", t.chan->blocks.size()); return 0; }
+
+    if (format != "binaural")   // haut-parleurs : ni HRTF, ni correction casque
+    {
+        const adm::Layout* l = adm::layoutFor (format);
+        if (! l) { std::printf ("format inconnu : %s\n", format.c_str()); return 1; }
+        double down = 0; const auto res = adm::mixdown (f, *l, {}, out.c_str(), down, [] (double p) { std::printf ("\r%5.1f %%", 100.0 * p); std::fflush (stdout); return true; });
+        if (res != adm::MixResult::Ok) { std::printf ("\n%s\n", res == adm::MixResult::Silent ? "tout est silencieux" : "impossible d'ecrire"); return 1; }
+        std::printf ("\r100.0 %%\necrit : %s (%s, gain %.2f dB)\ncanaux :", out.c_str(), l->id, down);
+        for (int c = 0; c < l->channels; ++c) std::printf (" %s", l->names[c]);
+        std::printf ("\n"); return 0;
+    }
 
     std::ifstream hf (hrtfPath, std::ios::binary);
     if (! hf)   // cherche a cote du programme
