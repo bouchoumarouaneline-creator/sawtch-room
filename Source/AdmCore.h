@@ -46,7 +46,7 @@ struct Chan
 inline double parseTime (const std::string& s)   // hh:mm:ss.fffff
 {
     int h = 0, m = 0; double sec = 0;
-    if (std::sscanf (s.c_str(), "%d:%d:%lf", &h, &m, &sec) == 3) return h * 3600.0 + m * 60.0 + sec;
+    if (std::sscanf (s.c_str(), "%d:%d:%lf", &h, &m, &sec) == 3 && std::isfinite (sec)) return h * 3600.0 + m * 60.0 + sec;
     return 0;
 }
 inline std::string attr (const std::string& tag, const char* name)
@@ -63,7 +63,9 @@ inline bool numberAfter (const std::string& s, const std::string& marker, float&
     if (p == std::string::npos) return false;
     p = s.find ('>', p);
     if (p == std::string::npos) return false;
-    v = (float) std::atof (s.c_str() + p + 1);
+    const float x = (float) std::atof (s.c_str() + p + 1);
+    if (! std::isfinite (x)) return false;   // "inf", "nan" ou trop grand : la valeur par defaut reste
+    v = x;
     return true;
 }
 
@@ -105,6 +107,7 @@ inline std::map<std::string, Chan> parseChannels (const std::string& xml)
             {
                 const auto g = body.find ("<gain");
                 if (attr (body.substr (g, body.find ('>', g) - g), "gainUnit") == "dB") k.gain = std::pow (10.0f, k.gain / 20.0f);
+                if (! std::isfinite (k.gain)) k.gain = 1.0f;
             }
             // BS.2127 : sans jumpPosition, l'objet glisse pendant tout le bloc ; avec, pendant interpolationLength (0 par defaut).
             // Pas de glissement pour le premier bloc, ni apres un trou.
@@ -132,7 +135,8 @@ inline std::map<std::string, Chan> parseChannels (const std::string& xml)
 
 // Conversion cartesienne -> polaire : ITU-R BS.2127 section 10 (identique a l'EBU ADM Renderer).
 // Sortie : azimut ADM (+ = gauche, = convention SOFA), elevation, distance.
-inline float wrapDeg (float a) { while (a >= 180.0f) a -= 360.0f; while (a < -180.0f) a += 360.0f; return a; }
+// Un angle demesure (fichier abime) : retirer 360 ne le change plus, la boucle ne finirait jamais.
+inline float wrapDeg (float a) { if (! (std::fabs (a) < 3600.0f)) a = std::isfinite (a) ? std::fmod (a, 360.0f) : 0.0f; while (a >= 180.0f) a -= 360.0f; while (a < -180.0f) a += 360.0f; return a; }
 inline float relAngle (float ref, float a) { while (a < ref) a += 360.0f; while (a >= ref + 360.0f) a -= 360.0f; return a; }
 
 inline void cartToPolar (float x, float y, float z, float& az, float& el, float& dist)
