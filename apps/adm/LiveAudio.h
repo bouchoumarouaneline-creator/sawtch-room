@@ -5,6 +5,7 @@
 #import <Foundation/Foundation.h>
 
 #include "AdmLive.h"
+#include "SpeakerRoute.h"
 
 namespace sawtch::live
 {
@@ -44,25 +45,11 @@ inline NSArray* outputNames (AudioObjectID d)   // le nom que la carte donne a c
     }
     return o;
 }
-// sortie de chaque haut-parleur (1 = premiere, 0 = aucune) : d'apres les noms de la carte ; dans l'ordre si elle n'en donne pas.
-// Un haut-parleur que la carte ne nomme pas reste sans sortie : on ne devine pas.
-inline std::vector<int> route (const adm::Layout& l, NSArray* names, int* named = nullptr)   // named : haut-parleurs trouves par leur nom
-{
-    static NSDictionary* also = @{ @"ls": @[ @"lss", @"lrs" ], @"rs": @[ @"rss", @"rrs" ], @"lts": @[ @"ltm", @"tml" ], @"rts": @[ @"rtm", @"tmr" ], @"ltf": @[ @"tfl" ], @"rtf": @[ @"tfr" ], @"ltr": @[ @"tbl", @"trl" ], @"rtr": @[ @"tbr", @"trr" ] };
-    std::vector<int> r ((size_t) l.channels, 0); int found = 0; NSMutableArray* low = [NSMutableArray array]; for (NSString* n in names) [low addObject: n.lowercaseString];
-    for (int c = 0; c < l.channels; ++c)
-    {
-        NSString* me = @(l.names[c]).lowercaseString;
-        for (NSString* k in [@[ me ] arrayByAddingObjectsFromArray: also[me] ?: @[]]) { const NSUInteger i = [low indexOfObject: k]; if (i != NSNotFound) { r[(size_t) c] = (int) i + 1; ++found; break; } }
-    }
-    if (named) *named = found;
-    if (found < 2) for (int c = 0; c < l.channels; ++c) r[(size_t) c] = c < (int) names.count ? c + 1 : 0;
-    return r;
-}
+inline std::vector<std::string> plainNames (NSArray* names) { std::vector<std::string> v; for (NSString* n in names) v.push_back (n.UTF8String ?: ""); return v; }
 // le plus grand format dont la carte nomme tous les haut-parleurs ; aucun : on ne devine pas
 inline const adm::Layout* suggest (NSArray* names)
 {
-    for (const char* f : { "7.1.4", "7.1.2", "7.1", "5.1" }) { const adm::Layout* l = adm::layoutFor (f); int n = 0; route (*l, names, &n); if (n == l->channels) return l; }
+    for (const char* f : { "7.1.4", "7.1.2", "7.1", "5.1" }) { const adm::Layout* l = adm::layoutFor (f); if (adm::speakerRoute (*l, plainNames (names)).named == l->channels) return l; }
     return nullptr;
 }
 inline double rate (AudioObjectID d) { Float64 r = 0; get (d, kAudioDevicePropertyNominalSampleRate, r); return r; }

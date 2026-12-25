@@ -22,6 +22,7 @@ run check_ui python3 tests/check_ui.py
 run check_adm_ui python3 tests/check_adm_ui.py
 for n in core room engine registry eq lfe bed distance tone centre live monitor; do run "$n" "$out/test_$n" "$hrtf"; done
 run osc "$out/test_osc"
+run route "$out/test_route"
 run speakers "$out/test_speakers" "$out" "$hrtf"
 run adm python3 tests/test_adm.py "$out/sawtch_adm" "$hrtf"
 run stereo_adm python3 tests/test_stereo_adm.py "$out/stereo_to_adm" "$out/sample_adm.wav"   # cree sample_adm.wav

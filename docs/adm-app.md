@@ -10,6 +10,7 @@ et exporte le mix (Mixdown) en binaural, stereo, 5.1, 7.1, 7.1.2 ou 7.1.4. Un fi
 - `core/adm/AdmSpeakers.h` : Mixdown haut-parleurs et niveaux 7.1.2 (bed et objets ensemble, avant le volume). WAV 24 bits, aligne a l'echantillon, niveaux gardes ; RF64 au-dela de 4 Go.
   Ordre des canaux (norme WAV) : L R C LFE Lrs Rrs Lss Rss, puis Lts Rts (7.1.2) ou Ltf Rtf Ltr Rtr (7.1.4). Stereo : Lo/Ro du 5.1, sans LFE. En ligne de commande : `sawtch_adm in.wav out.wav --format 7.1.4`.
 - Ecoute en direct sur enceintes (`core/adm/AdmLive.h`, `apps/adm/LiveAudio.h`) : stereo, 5.1, 7.1, 7.1.2 ou 7.1.4. Chaque haut-parleur va sur la sortie de la carte son qui porte son nom, sinon dans l'ordre si la carte n'en donne pas ; le choix est garde pour chaque carte.
+  Les noms longs sont reconnus aussi (Left, Center, Sub, Left Rear...). Une sortie choisie a la main passe avant ; `Sorties automatiques` revient aux noms de la carte (`core/adm/SpeakerRoute.h`).
   Ni HRTF ni correction casque ; a 0 dB, le niveau est celui de Nuendo. Le bouton Test envoie un bruit rose (-26 dBFS, le meme partout) sur un seul haut-parleur, jusqu'au prochain appui (60 s au plus).
   Reglage de -12 a +6 dB par haut-parleur, garde par sortie de la carte ; a 0 dB le signal est intact. Le binaural ne change pas.
 - `core/adm/AdmOsc.h` : bouton Live, positions envoyees par Nuendo (Studio > External OSC Renderer Setup, 127.0.0.1, port 4001, `/adm/obj/[index]/xyz`).

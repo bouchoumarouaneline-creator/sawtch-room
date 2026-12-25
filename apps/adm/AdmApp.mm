@@ -480,12 +480,13 @@ struct LiveLink { std::mutex m; std::weak_ptr<live::Session> snd; };
     id f = [self outSetup: d][@"fmt"]; const adm::Layout* l = [f isKindOfClass: NSString.class] ? adm::layoutFor ([f UTF8String]) : nullptr;
     return l && l->channels <= live::channels (d, kAudioObjectPropertyScopeOutput) ? l : nullptr;
 }
-- (std::vector<int>) outRoute: (AudioObjectID) d for: (const adm::Layout&) l
+- (adm::SpeakerRoute) outPlan: (AudioObjectID) d for: (const adm::Layout&) l
 {
-    NSArray* names = live::outputNames (d); auto r = live::route (l, names); id m = [self outSetup: d][@"map"];
-    if ([m isKindOfClass: NSDictionary.class]) for (int c = 0; c < l.channels; ++c) { id n = m[@(l.names[c])]; if ([n isKindOfClass: NSNumber.class] && [n intValue] >= 0 && [n intValue] <= (int) names.count) r[(size_t) c] = [n intValue]; }
-    return r;
+    std::map<std::string, int> mine; id m = [self outSetup: d][@"map"];
+    if ([m isKindOfClass: NSDictionary.class]) for (int c = 0; c < l.channels; ++c) { id n = m[@(l.names[c])]; if ([n isKindOfClass: NSNumber.class]) mine[l.names[c]] = [n intValue]; }
+    return adm::speakerRoute (l, live::plainNames (live::outputNames (d)), mine);
 }
+- (std::vector<int>) outRoute: (AudioObjectID) d for: (const adm::Layout&) l { return [self outPlan: d for: l].out; }
 // reglage (dB) garde par sortie de la carte : une enceinte garde le sien, meme si le format change
 - (float) outTrim: (AudioObjectID) d output: (int) k
 {
@@ -500,14 +501,14 @@ struct LiveLink { std::mutex m; std::weak_ptr<live::Session> snd; };
 }
 - (void) sendOuts
 {
-    const AudioObjectID d = self.outDevice; const adm::Layout* l = [self outLayout: d]; NSMutableDictionary* maps = [NSMutableDictionary dictionary];
+    const AudioObjectID d = self.outDevice; const adm::Layout* l = [self outLayout: d]; NSMutableDictionary *maps = [NSMutableDictionary dictionary], *how = [NSMutableDictionary dictionary];
     for (NSString* f in @[ @"stereo", @"5.1", @"7.1", @"7.1.2", @"7.1.4" ])
     {
-        const auto& y = *adm::layoutFor (f.UTF8String); const auto r = [self outRoute: d for: y]; NSMutableArray* a = [NSMutableArray array];
+        const auto& y = *adm::layoutFor (f.UTF8String); const auto plan = [self outPlan: d for: y]; const auto& r = plan.out; NSMutableArray* a = [NSMutableArray array];
         for (int c = 0; c < y.channels; ++c) [a addObject: @{ @"n": @(y.names[c]), @"o": @(r[(size_t) c]), @"g": @([self outTrim: d output: r[(size_t) c]]) }];
-        maps[f] = a;
+        maps[f] = a; how[f] = plan.how == adm::SpeakerRoute::How::manual ? @"manual" : plan.how == adm::SpeakerRoute::How::order ? @"order" : @"names";
     }
-    NSDictionary* o = @{ @"list": live::outputs(), @"cur": self.outChoice, @"names": live::outputNames (d), @"fmt": l ? @(l->id) : @"binaural", @"maps": maps };
+    NSDictionary* o = @{ @"list": live::outputs(), @"cur": self.outChoice, @"names": live::outputNames (d), @"fmt": l ? @(l->id) : @"binaural", @"maps": maps, @"how": how };
     if (! [o isEqual: outSent]) { outSent = o; [self js: @"outs" data: o]; }
 }
 - (AudioObjectID) outDevice { NSString* u = self.outChoice; return u.length ? live::device (u) : live::systemOutput(); }
@@ -823,6 +824,12 @@ struct LiveLink { std::mutex m; std::weak_ptr<live::Session> snd; };
         const adm::Layout* l = [self outLayout: self.outDevice]; if (! l) return;
         const auto r = [self outRoute: self.outDevice for: *l]; id old = [self outSetup: self.outDevice][@"map"]; NSMutableDictionary* m = [old isKindOfClass: NSDictionary.class] ? [old mutableCopy] : [NSMutableDictionary dictionary]; const int n = [v[1] intValue];
         for (int k = 0; k < l->channels; ++k) if ([v[0] isEqualToString: @(l->names[k])]) m[v[0]] = @(n); else if (n > 0 && r[(size_t) k] == n) m[@(l->names[k])] = @0;   // une sortie, un seul haut-parleur
+        [self setOut: @"map" to: m]; if (snd && snd->engine->speakers() == l) [self applyOut: *snd layout: *l]; [self sendOuts];
+    }
+    else if ([c isEqualToString: @"oauto"] && net)   // retour aux noms de la carte, pour ce format ; les dB restent
+    {
+        const adm::Layout* l = [self outLayout: self.outDevice]; id old = [self outSetup: self.outDevice][@"map"]; if (! l || ! [old isKindOfClass: NSDictionary.class]) return;
+        NSMutableDictionary* m = [old mutableCopy]; for (int k = 0; k < l->channels; ++k) [m removeObjectForKey: @(l->names[k])];
         [self setOut: @"map" to: m]; if (snd && snd->engine->speakers() == l) [self applyOut: *snd layout: *l]; [self sendOuts];
     }
     else if ([c isEqualToString: @"otrim"] && net && [v isKindOfClass: NSArray.class] && [v count] == 2 && [v[0] isKindOfClass: NSNumber.class] && [v[1] isKindOfClass: NSNumber.class] && [v[0] intValue] > 0 && std::isfinite ([v[1] doubleValue]))

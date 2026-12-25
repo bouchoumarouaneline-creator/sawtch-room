@@ -1,7 +1,7 @@
 build/
 out/
 t/
-adm/
+/adm/
 *.zip
 .DS_Store
 # jamais de cle dans le depot (il est public)
