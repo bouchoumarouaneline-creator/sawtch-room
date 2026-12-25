@@ -1,5 +1,6 @@
 // SAWTCH ADM - ecoute en direct sur enceintes : ./test_monitor hrtf.bin
 #include "AdmLive.h"
+#include <functional>
 #include <random>
 using namespace sawtch;
 static int bad = 0;
